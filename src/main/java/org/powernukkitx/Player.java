@@ -218,7 +218,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Game player object, representing the controlled character
@@ -383,6 +385,8 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
      */
     protected final Queue<BedrockPacket> inboundPackets = new ConcurrentLinkedQueue<>();
     private Consumer<BedrockPacket> inboundProcessor;
+    /** Set while one thread drains {@link #inboundPackets}: only one ever handles this player's packets. */
+    private final AtomicBoolean drainingInbound = new AtomicBoolean();
     protected volatile String pendingClose;
     private final AtomicReference<Locale> locale = new AtomicReference<>(null);
     protected int timeSinceRest;
@@ -1282,16 +1286,35 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         if (processor == null) {
             return;
         }
-        // A packet that moves the player to another level (a command, a portal) hands the rest of the
-        // queue to that level's thread: draining on here would handle this player on two threads at once.
-        final Level level = this.level;
-        BedrockPacket packet;
-        while (this.level == level && (packet = this.inboundPackets.poll()) != null) {
-            try {
-                processor.accept(packet);
-            } catch (Exception e) {
-                log.error("Error handling inbound packet {} for player {}", packet.getClass().getSimpleName(), this.getName(), e);
+        drainQueue(this.inboundPackets, processor, this.drainingInbound, () -> this.level,
+            (packet, e) -> log.error("Error handling inbound packet {} for player {}", packet.getClass().getSimpleName(), this.getName(), e));
+    }
+
+    /**
+     * A packet that moves the player to another level (a command, a portal) hands the rest of the
+     * queue to that level's thread, and that thread starts ticking the player as soon as the switch
+     * has added it, while the teleport is still running here. Without the busy flag it drained the
+     * next packets meanwhile: four quick /ap from the hub ran on two level threads at once and left
+     * the player invisible to the warzone (prod, 2026-10-24). A drain that finds the flag taken
+     * leaves the queue for its next tick.
+     */
+    static <T> void drainQueue(Queue<T> queue, Consumer<T> processor, AtomicBoolean busy,
+                               Supplier<Level> level, BiConsumer<T, Exception> onError) {
+        if (!busy.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            final Level start = level.get();
+            T packet;
+            while (level.get() == start && (packet = queue.poll()) != null) {
+                try {
+                    processor.accept(packet);
+                } catch (Exception e) {
+                    onError.accept(packet, e);
+                }
             }
+        } finally {
+            busy.set(false);
         }
     }
 
