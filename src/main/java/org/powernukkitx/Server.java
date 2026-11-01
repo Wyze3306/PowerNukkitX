@@ -2005,7 +2005,7 @@ public class Server {
      * @param info the player info
      */
     void updateName(Player.PlayerInfo info) {
-        var uniqueId = uuidFromXUID(info.getIdentityClaims().extraData.xuid);
+        var uniqueId = uuidFromXUID(resolveXuid(info, this.getProxyAuthProvider()));
         var name = info.getIdentityClaims().extraData.displayName;
 
         byte[] nameBytes = name.toLowerCase(Locale.ENGLISH).getBytes(StandardCharsets.UTF_8);
