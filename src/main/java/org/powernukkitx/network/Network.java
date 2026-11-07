@@ -39,6 +39,7 @@ import org.powernukkitx.event.server.ServerBotnetAttackEvent;
 import org.powernukkitx.network.nethernet.GameOutcomeReporter;
 import org.powernukkitx.network.nethernet.NetherNetProvider;
 import org.powernukkitx.network.nethernet.NetherNetServerInitializer;
+import org.powernukkitx.network.nethernet.SignalingHttps;
 import org.powernukkitx.network.nethernet.SignalingService;
 import org.powernukkitx.network.nethernet.ServerIdentityProvider;
 import org.powernukkitx.network.process.BadPacketHandler;
@@ -58,6 +59,8 @@ import tel.schich.libdatachannel.LibDataChannelArchDetect;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedList;
@@ -290,7 +293,7 @@ public class Network implements NetworkInterface, SignalingService {
             List<String> stunServers = stunServers(settings, fixedIcePort);
             Set<String> advertised = advertisedAddresses(address, settings, !stunServers.isEmpty());
 
-            return new NetherNetHTTPServerSignaling.Builder()
+            NetherNetHTTPServerSignaling.Builder builder = new NetherNetHTTPServerSignaling.Builder()
                 .setIdentity(identity)
                 .setServeHttp(serveHttp)
                 .setForwardedForProxies(trustedProxies)
@@ -301,8 +304,12 @@ public class Network implements NetworkInterface, SignalingService {
                 .setIceOnLocalPort(icePort <= 0 && iceOnListenerPort)
                 .setTokenTrust(TokenTrust.ANY)
                 .setMotdProvider((host, peer, client) -> Network.this.advertisement())
-                .setPlayerFilter((host, player) -> Network.this.acceptsConnections() ? null : JoinRefusal.FULL)
-                .build();
+                .setPlayerFilter((host, player) -> Network.this.acceptsConnections() ? null : JoinRefusal.FULL);
+            if (serveHttp) {
+                SignalingHttps.apply(builder, Path.of(this.server.getDataPath()), settings.httpsCertificate(),
+                    settings.httpsPrivateKey(), Instant.now());
+            }
+            return builder.build();
         } catch (Exception e) {
             throw new IllegalStateException("Failed to configure NetherNet signalling", e);
         }

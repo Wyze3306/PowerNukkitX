@@ -184,6 +184,8 @@
   "pnx.settings.network.nethernet.nxs.advanced.location": "Where this server is: country (a two-letter code), city, latitude and longitude. Empty lets the provider estimate it",
   "pnx.settings.network.nethernet.nxs.advanced.deregisteronshutdown": "Removes this server from the provider on shutdown. Turn it on when the data folder does not survive a restart, such as a container without a volume, or every restart registers a new server",
   "pnx.settings.network.nethernet.signalingport": "TCP port for the NetherNet signalling endpoint. 0 mirrors the server port, which is where clients look for it",
+  "pnx.settings.network.nethernet.httpscertificate": "PEM certificate chain, such as fullchain.pem, that lets the signalling endpoint answer over HTTPS too, on the same TCP port. Players who join by a name it covers skip the first-join trust prompt; others keep it. Read at startup, so restart after a renewal. Empty serves plain HTTP only",
+  "pnx.settings.network.nethernet.httpsprivatekey": "Unencrypted PEM private key of that certificate, in PKCS#8 (BEGIN PRIVATE KEY)",
   "pnx.settings.network.nethernet.udpport": "Dedicated UDP port for NetherNet media, multiplexing every peer over one socket. 0 gathers ICE on the server port when query is disabled, and on an ephemeral port per peer otherwise",
   "pnx.settings.network.nethernet.handshaketimeout": "Seconds a connection has to finish ICE and DTLS before it is dropped",
   "pnx.settings.network.nethernet.iceservers": "STUN and TURN servers ICE may use, such as stun:stun.l.google.com:19302. A server behind NAT needs one to put a reachable address in the offer. TURN credentials go in the URL, as turn:user:password@host:3478",

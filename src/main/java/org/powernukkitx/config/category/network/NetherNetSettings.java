@@ -55,6 +55,12 @@ public class NetherNetSettings extends OkaeriConfig {
     NxsSettings nxsSettings = new NxsSettings();
     @Comment("pnx.settings.network.nethernet.signalingport")
     int signalingPort = 0;
+    @Comment("pnx.settings.network.nethernet.httpscertificate")
+    @CustomKey("https-certificate")
+    String httpsCertificate = "";
+    @Comment("pnx.settings.network.nethernet.httpsprivatekey")
+    @CustomKey("https-private-key")
+    String httpsPrivateKey = "";
     @Comment("pnx.settings.network.nethernet.udpport")
     int udpPort = 0;
     @Comment("pnx.settings.network.nethernet.handshaketimeout")
