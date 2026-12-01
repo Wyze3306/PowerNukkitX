@@ -1,5 +1,6 @@
 package org.powernukkitx.scheduler;
 
+import lombok.extern.slf4j.Slf4j;
 import org.powernukkitx.block.Block;
 import org.powernukkitx.level.format.IChunk;
 import org.powernukkitx.level.Level;
@@ -71,7 +72,11 @@ public class BlockUpdateScheduler {
                         if (block.isTickingDisabled()) {
                             continue;
                         }
-                        block.onUpdate(Level.BLOCK_UPDATE_SCHEDULED);
+                        try {
+                            block.onUpdate(Level.BLOCK_UPDATE_SCHEDULED);
+                        } catch (Exception | StackOverflowError e) {
+                            log.error("Error in scheduled update of block {} at {} in level {}", block.getId(), entry.pos, level.getName(), e);
+                        }
                     } else log.warn("Scheduled block {} in chunk {}, {}", entry.block.getId(), chunk.getX(), chunk.getZ());
                 }
             }

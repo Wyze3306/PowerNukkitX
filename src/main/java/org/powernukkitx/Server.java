@@ -1075,8 +1075,12 @@ public class Server {
     private void checkTickUpdates(int currentTick) {
         boolean tickPlayers = getSettings().levelSettings().alwaysTickPlayers();
         for (Player player : new ArrayList<>(this.players.values())) {
-            if (tickPlayers) player.onUpdate(currentTick);
-            if (!player.spawned) player.checkNetwork();
+            try {
+                if (tickPlayers) player.onUpdate(currentTick);
+                if (!player.spawned) player.checkNetwork();
+            } catch (Exception | StackOverflowError e) {
+                player.handleTickFailure(e);
+            }
         }
 
         int baseTickRate = getSettings().levelSettings().baseTickRate();
@@ -2004,6 +2008,15 @@ public class Server {
      *
      * @param info the player info
      */
+    /**
+     * The XUID a player is known by: the proxy's when one vouches for the player, the one of the
+     * login otherwise. The player's UUID is derived from it, and so must the name lookup be.
+     */
+    public static String resolveXuid(Player.PlayerInfo info, @Nullable ProxyAuthProvider proxy) {
+        String xuid = info.getIdentityClaims().extraData.xuid;
+        return proxy != null ? proxy.getXuid(info.getClientChainData(), xuid) : xuid;
+    }
+
     void updateName(Player.PlayerInfo info) {
         var uniqueId = uuidFromXUID(resolveXuid(info, this.getProxyAuthProvider()));
         var name = info.getIdentityClaims().extraData.displayName;
