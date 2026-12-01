@@ -107,6 +107,16 @@ public final class BlockRegistry implements BlockID, IRegistry<String, Block, Cl
     private static final Map<String, CustomBlockDefinition> CUSTOM_BLOCK_DEFINITION_BY_ID = new HashMap<>();
     private static final List<ServerBlockProperty> DATA_DRIVEN_PROPERTIES = new ObjectArrayList<>();
 
+    /**
+     * Resolves a registered block identifier without creating a block.
+     *
+     * @param identifier a namespaced block identifier
+     * @return the registered identifier, or null if no block is registered for it
+     */
+    public @Nullable String findRegisteredIdentifier(String identifier) {
+        return CACHE_CONSTRUCTORS.containsKey(identifier) ? identifier : null;
+    }
+
     public static final List<String> skipBlocks = List.of(
             "minecraft:deprecated_anvil",
             "minecraft:deprecated_purpur_block_1",
