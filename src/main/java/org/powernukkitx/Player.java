@@ -1582,7 +1582,10 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
 
         ListTag<DoubleTag> posList = nbt.getList("Pos", DoubleTag.class);
 
-        super.init(this.level.getChunk((int) posList.get(0).data >> 4, (int) posList.get(2).data >> 4, true), nbt);
+        // Floor, not a cast: (int) -0.5 is 0, which put a player saved at x or z in (-1, 0) into the chunk next to
+        // the one they stand in. The level's garbage collection then found them in a chunk nobody had loaded and
+        // took them off the level: the level, empty, stopped ticking and the player stayed frozen (KitFFA, 2026-12-03).
+        super.init(this.level.getChunk(NukkitMath.floorDouble(posList.get(0).data) >> 4, NukkitMath.floorDouble(posList.get(2).data) >> 4, true), nbt);
 
         if (!this.nbt.contains("foodLevel")) {
             this.nbt.putInt("foodLevel", 20);

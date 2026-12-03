@@ -5709,6 +5709,12 @@ public class Level implements Metadatable {
             }
 
         for (Entity entity : this.entities.values()) {
+            // Never a player: their connection owns their place in the level. Taken off here, they leave the
+            // players map, an otherwise empty level stops ticking, and the player stays connected but frozen
+            // (no movement, no command, no chunk) until they leave (KitFFA, 2026-12-03).
+            if (entity instanceof Player) {
+                continue;
+            }
             if (!isChunkLoaded(entity.getChunkX(), entity.getChunkZ())) {
                 removeEntity(entity);
             }
