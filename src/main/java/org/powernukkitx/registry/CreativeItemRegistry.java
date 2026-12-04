@@ -54,6 +54,30 @@ public class CreativeItemRegistry implements ItemID, IRegistry<Integer, Item, It
     static final Map<CreativeCategory, Map<String, Integer>> CATEGORY_GROUP_INDEX_MAP = new HashMap<>();
     private static final Map<String, BlockState> ITEM_BLOCK_STATES = new HashMap<>();
 
+    /**
+     * A creative group that is only equal to itself.
+     * <p>
+     * {@link CreativeGroupInfoPayload} compares by value, and {@link #GROUPS} is a set: the vanilla data holds several
+     * unnamed groups per tab with the same empty icon (32 of the 124 groups), which the set merged into one. The
+     * entries keep the group_index of the data, so they pointed past the end of the shorter list or at the wrong
+     * group, and 1.26.6x clients crash as soon as the inventory screen builds its recipe book from it.
+     */
+    public static CreativeGroupInfoPayload newGroup() {
+        return new DistinctGroup();
+    }
+
+    private static final class DistinctGroup extends CreativeGroupInfoPayload {
+        @Override
+        public boolean equals(Object o) {
+            return this == o;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(this);
+        }
+    }
+
     public static int LAST_CONSTRUCTION_INDEX = -1;
     public static int LAST_EQUIPMENTS_INDEX = -1;
     public static int LAST_ITEMS_INDEX = -1;
@@ -77,7 +101,7 @@ public class CreativeItemRegistry implements ItemID, IRegistry<Integer, Item, It
                 String name = (String) tag.get("name");
                 Map iconMap = (Map) tag.get("icon");
                 Item icon = Item.get((String) iconMap.get("id"));
-                CreativeGroupInfoPayload group = new CreativeGroupInfoPayload();
+                CreativeGroupInfoPayload group = newGroup();
                 group.setCreativeCategory(CreativeItemCategory.values()[creativeCategory]);
                 group.setName(name);
                 group.setGroupIconItem(icon.toNetwork());
