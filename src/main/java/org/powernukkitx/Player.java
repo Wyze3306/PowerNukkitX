@@ -4568,57 +4568,65 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
 
         if (disconnectScreenMessage == null) disconnectScreenMessage = reason;
 
-        resetInventory();
-        for (var inv : this.windows.keySet()) {
-            if (this.permanentWindows.contains(windows.get(inv))) {
-                playerHandle.setClosingWindowId(Integer.MIN_VALUE);
-                inv.close(this);
-                updateTrackingPositions(true);
+        // Every step of the teardown is guarded on its own: an exception in one of them (a skin field the
+        // save cannot write, a plugin, an inventory, the level) must never stop the player from being
+        // removed from the server and its level, or it stays listed as a ghost that cannot be closed again.
+        closeStep("inventory", () -> {
+            resetInventory();
+            for (var inv : this.windows.keySet()) {
+                if (this.permanentWindows.contains(windows.get(inv))) {
+                    playerHandle.setClosingWindowId(Integer.MIN_VALUE);
+                    inv.close(this);
+                    updateTrackingPositions(true);
+                }
             }
-        }
+        });
 
         //handle scoreboardManager#beforePlayerQuit
-        var scoreboardManager = this.getServer().getScoreboardManager();
-        if (scoreboardManager != null) {
-            scoreboardManager.beforePlayerQuit(this);
-        }
+        closeStep("scoreboard", () -> {
+            var scoreboardManager = this.getServer().getScoreboardManager();
+            if (scoreboardManager != null) {
+                scoreboardManager.beforePlayerQuit(this);
+            }
+        });
 
         //dismount horse
-        if (this.riding != null && this.riding.isRideable()) {
-            riding.dismountEntity(this);
-        }
+        closeStep("dismount", () -> {
+            if (this.riding != null && this.riding.isRideable()) {
+                riding.dismountEntity(this);
+            }
+        });
 
-        unloadAllUsedChunk();
+        closeStep("chunks", this::unloadAllUsedChunk);
 
         //call quit event
-        PlayerQuitEvent ev = null;
-        if (this.getName() != null && !this.getName().isEmpty()) {
-            this.server.getPluginManager().callEvent(ev = new PlayerQuitEvent(this, message, true, reason));
-            if (this.fishing != null) {
-                this.stopFishing(false);
+        final PlayerQuitEvent[] quit = new PlayerQuitEvent[1];
+        closeStep("quit event", () -> {
+            if (this.getName() != null && !this.getName().isEmpty()) {
+                this.server.getPluginManager().callEvent(quit[0] = new PlayerQuitEvent(this, message, true, reason));
+                if (this.fishing != null) {
+                    this.stopFishing(false);
+                }
             }
-        }
+        });
+        PlayerQuitEvent ev = quit[0];
 
         // Close temporary windows through the normal window-removal path before saving/teardown.
         // Otherwise shared inventories keep stale viewers after reconnects or UI transitions.
-        this.removeAllWindows(false);
+        closeStep("windows", () -> this.removeAllWindows(false));
 
         if (ev != null && ev.getAutoSave() && this.nbt != null) {
             // A failed save must never abort the teardown below: the player would stay registered
             // on the server and in its level as a ghost.
-            try {
-                this.save();
-            } catch (Exception e) {
-                log.error("Could not save player {} on close", this.getName(), e);
-            }
+            closeStep("save", this::save);
         }
-        super.close();
+        closeStep("entity", super::close);
 
         this.windows.clear();
         this.hiddenPlayers.clear();
         this.hiddenFromPlayerList.clear();
         //remove player from player list
-        this.server.removeOnlinePlayer(this);
+        closeStep("player list", () -> this.server.removeOnlinePlayer(this));
         //remove player from player map
         this.server.removePlayer(this);
 
@@ -4662,6 +4670,14 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         // true when the server closes the client connection
         if (this.session.isConnected()) {
             this.session.disconnect(disconnectScreenMessage, false);
+        }
+    }
+
+    private void closeStep(String step, Runnable action) {
+        try {
+            action.run();
+        } catch (Throwable t) {
+            log.error("Player {} close: step '{}' failed, teardown continues", this.getName(), step, t);
         }
     }
 
