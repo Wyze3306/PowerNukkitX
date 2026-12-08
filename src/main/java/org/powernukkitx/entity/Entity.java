@@ -755,8 +755,8 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
         this.despawnable = this.nbt.getBoolean("Despawnable");
         try {
             this.initEntity();
-            if (this.initialized) {
-                // We've already initialized this entity
+            if (this.closed || this.initialized) {
+                // Already initialized, or closed by initEntity (invalid NBT)
                 return;
             }
             this.initialized = true;

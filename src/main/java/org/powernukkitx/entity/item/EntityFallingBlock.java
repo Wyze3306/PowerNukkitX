@@ -109,6 +109,10 @@ public class EntityFallingBlock extends Entity {
                     return;
                 } else this.blockState = blockState;
             }
+            if (this.blockState == null) {
+                close();
+                return;
+            }
 
             breakOnLava = nbtMap.getBoolean("BreakOnLava");
             breakOnGround = nbtMap.getBoolean("BreakOnGround");

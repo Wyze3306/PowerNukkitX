@@ -91,7 +91,9 @@ public class ObjectObsidianPillar extends ObjectGenerator {
                             .add(new FloatTag(0)));
 
             Entity entity = Entity.createEntity(Entity.ENDER_CRYSTAL, level.getChunk(position.getChunkX(), position.getChunkZ()), nbt);
-            entity.spawnToAll();
+            if (entity != null) {
+                entity.spawnToAll();
+            }
         });
         return true;
     }
