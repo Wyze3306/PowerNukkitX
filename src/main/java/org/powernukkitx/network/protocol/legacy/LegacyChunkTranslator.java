@@ -10,14 +10,14 @@ import org.jetbrains.annotations.Nullable;
 import java.util.function.IntUnaryOperator;
 
 /**
- * Rewrites serialized chunk data for 1.26.50 clients: the block state hashes in every sub-chunk
+ * Rewrites serialized chunk data for 1.26.60 clients: the block state hashes in every sub-chunk
  * palette, and the biome ids in the biome palettes.
  * <p>
  * Working on the bytes rather than on the chunk keeps one path for every way chunk data is
  * produced, cached or anti-xray, whole chunks or single sub-chunks, the server's or a plugin's,
  * and the native bytes stay exactly what they were. Only palette entries are rewritten, everything
  * between them is copied, and nothing is allocated when no entry changes, which is the common case:
- * only chorus plants, fire, redstone wire and the blocks 1.26.60 added have other hashes.
+ * only chorus plants, fire, redstone wire and the blocks 1.26.70 added have other hashes.
  * <p>
  * Stateless and safe to call from any thread. The data passed in is only read, through a duplicate,
  * so a buffer shared with other sessions keeps its indices.

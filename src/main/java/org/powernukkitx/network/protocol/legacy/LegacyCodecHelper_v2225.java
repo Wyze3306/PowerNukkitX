@@ -2,13 +2,14 @@ package org.powernukkitx.network.protocol.legacy;
 
 import io.netty.buffer.ByteBuf;
 import org.cloudburstmc.protocol.bedrock.codec.ActorDataTypeMap;
-import org.cloudburstmc.protocol.bedrock.codec.v2192.BedrockCodecHelper_v2192;
+import org.cloudburstmc.protocol.bedrock.codec.v2225.BedrockCodecHelper_v2225;
 import org.cloudburstmc.protocol.bedrock.data.AbilitiesIndex;
 import org.cloudburstmc.protocol.bedrock.data.ParticleType;
 import org.cloudburstmc.protocol.bedrock.data.SoundEvent;
 import org.cloudburstmc.protocol.bedrock.data.actor.ActorDataMap;
 import org.cloudburstmc.protocol.bedrock.data.actor.ActorDataType;
 import org.cloudburstmc.protocol.bedrock.data.actor.ActorDataTypes;
+import org.cloudburstmc.protocol.bedrock.data.actor.ActorFlags;
 import org.cloudburstmc.protocol.bedrock.data.definitions.BlockDefinition;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerEnumName;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
@@ -22,27 +23,37 @@ import org.cloudburstmc.protocol.common.util.TypeMap;
 import org.jetbrains.annotations.ApiStatus;
 import org.powernukkitx.utils.RuntimeBlockDefinition;
 
+import java.util.EnumSet;
 import java.util.Map;
 
 /**
- * The codec helper of {@link LegacyCodec_v2193}: writes what several packets share the 1.26.50
+ * The codec helper of {@link LegacyCodec_v2225}: writes what several packets share the 1.26.60
  * way. Items are translated by identifier, see {@link ItemDowngrade#downgrade(ItemData)}, block
- * states and sounds inside entity data are translated, and skins lose the persona pieces 1.26.50
+ * states and sounds inside entity data are translated, and skins lose the persona pieces 1.26.60
  * has no type for.
  */
 @ApiStatus.Internal
-public class LegacyCodecHelper_v2193 extends BedrockCodecHelper_v2192 {
+public class LegacyCodecHelper_v2225 extends BedrockCodecHelper_v2225 {
     private final TypeMap<SoundEvent> soundEvents;
     private final TypeMap<ParticleType> particleTypes;
+    /** Flags 1.26.60 has no bit for: the encoder refuses the whole map if one is set */
+    private final EnumSet<ActorFlags> unknownFlags;
 
-    public LegacyCodecHelper_v2193(ActorDataTypeMap entityData, TypeMap<Class<?>> gameRulesTypes,
+    public LegacyCodecHelper_v2225(ActorDataTypeMap entityData, TypeMap<Class<?>> gameRulesTypes,
                                    TypeMap<ItemStackRequestActionType> stackRequestActionTypes,
                                    TypeMap<ContainerEnumName> containerSlotTypes, TypeMap<AbilitiesIndex> abilities,
                                    TypeMap<TextProcessingEventOrigin> textProcessingEventOrigins,
-                                   TypeMap<SoundEvent> soundEvents, TypeMap<ParticleType> particleTypes) {
+                                   TypeMap<SoundEvent> soundEvents, TypeMap<ParticleType> particleTypes,
+                                   TypeMap<ActorFlags> actorFlags) {
         super(entityData, gameRulesTypes, stackRequestActionTypes, containerSlotTypes, abilities, textProcessingEventOrigins);
         this.soundEvents = soundEvents;
         this.particleTypes = particleTypes;
+        this.unknownFlags = EnumSet.noneOf(ActorFlags.class);
+        for (ActorFlags flag : ActorFlags.values()) {
+            if (actorFlags.getIdUnsafe(flag) == -1) {
+                this.unknownFlags.add(flag);
+            }
+        }
     }
 
     @Override
@@ -75,7 +86,7 @@ public class LegacyCodecHelper_v2193 extends BedrockCodecHelper_v2192 {
     }
 
     /**
-     * Writes entity data with the block states, sounds and particles 1.26.50 knows. The map is
+     * Writes entity data with the block states, sounds, particles and flags 1.26.60 knows. The map is
      * copied when something changes, since the entity keeps using it.
      */
     @Override
@@ -107,7 +118,29 @@ public class LegacyCodecHelper_v2193 extends BedrockCodecHelper_v2192 {
             copy = copyOf(map, copy);
             copy.put(ActorDataTypes.DATA_PARTICLE, LegacyRewriters.PARTICLE_FALLBACKS.getOrDefault(particle, ParticleType.UNDEFINED));
         }
+        copy = stripFlags(map, copy, ActorDataTypes.FLAGS);
+        copy = stripFlags(map, copy, ActorDataTypes.FLAGS_2);
         return copy == null ? map : copy;
+    }
+
+    private ActorDataMap stripFlags(ActorDataMap map, ActorDataMap copy, ActorDataType<EnumSet<ActorFlags>> type) {
+        if (this.unknownFlags.isEmpty() || !(map.get((Object) type) instanceof EnumSet<?> flags)) {
+            return copy;
+        }
+        for (ActorFlags flag : this.unknownFlags) {
+            if (flags.contains(flag)) {
+                final EnumSet<ActorFlags> known = EnumSet.noneOf(ActorFlags.class);
+                for (Object f : flags) {
+                    if (f instanceof ActorFlags actorFlag && !this.unknownFlags.contains(actorFlag)) {
+                        known.add(actorFlag);
+                    }
+                }
+                copy = copyOf(map, copy);
+                copy.put(type, known);
+                return copy;
+            }
+        }
+        return copy;
     }
 
     private static ActorDataMap replaceBlock(ActorDataMap map, ActorDataMap copy, ActorDataType<BlockDefinition> type,
@@ -129,8 +162,8 @@ public class LegacyCodecHelper_v2193 extends BedrockCodecHelper_v2192 {
     }
 
     /**
-     * Writes a skin without the persona pieces, and their tints, that 1.26.50 has no type for, and
-     * with a PlayFab id, which 1.26.50 carries in the skin rather than in the player list entry.
+     * Writes a skin without the persona pieces, and their tints, that 1.26.60 has no type for. Both
+     * versions write skins the same way otherwise.
      */
     @Override
     public void writeSerializedSkin(ByteBuf buffer, SerializedSkin skin) {
@@ -145,12 +178,12 @@ public class LegacyCodecHelper_v2193 extends BedrockCodecHelper_v2192 {
         for (PieceType type : skin.getPieceTintColors().keySet()) {
             unknownPiece |= !this.isKnown(type);
         }
-        if (!unknownPiece && skin.getPlayFabID() != null) {
+        if (!unknownPiece) {
             return skin;
         }
         final SerializedSkin copy = new SerializedSkin();
         copy.setID(skin.getID());
-        copy.setPlayFabID(skin.getPlayFabID() == null ? "" : skin.getPlayFabID());
+        copy.setPlayFabID(skin.getPlayFabID());
         copy.setResourcePatch(skin.getResourcePatch());
         copy.setImageData(skin.getImageData());
         copy.getAnimatedImageData().addAll(skin.getAnimatedImageData());

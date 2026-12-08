@@ -243,15 +243,10 @@ public class PlayerSessionHolder {
         playerListEntry.setActorUniqueID(this.player.getId());
         playerListEntry.setPlayerName(this.player.getName());
         playerListEntry.setXblXUID(this.player.getXUID());
-        final SerializedSkin serializedSkin = SkinConverter.toSerializedSkin(
-            this.player.getSkin().getSkin(),
-            this.player.getSkin().isTrusted()
-        );
-        // Since 1.26.60 the PlayFab id travels in the entry, not in the skin, and must not be null
-        playerListEntry.setPlayFabID(serializedSkin.getPlayFabID());
+        playerListEntry.setPlayFabID(Objects.requireNonNullElse(this.player.getSkin().getSkin().getPlayFabId(), ""));
         playerListEntry.setPlatformOnlineID("");
         playerListEntry.setBuildPlatform(BuildPlatform.UNKNOWN);
-        playerListEntry.setSerializedSkin(serializedSkin);
+        playerListEntry.setSerializedSkin(SkinConverter.toSerializedSkin(this.player.getSkin().getSkin(), this.player.getSkin().isTrusted()));
         playerListEntry.setPlayerColor(this.player.getLocatorBarColor().getRGB());
 
         playerListPacket.getEntries().add(playerListEntry);

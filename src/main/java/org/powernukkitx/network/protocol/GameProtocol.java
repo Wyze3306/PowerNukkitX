@@ -4,14 +4,14 @@ import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.powernukkitx.network.NetworkConstants;
-import org.powernukkitx.network.protocol.legacy.LegacyCodec_v2193;
+import org.powernukkitx.network.protocol.legacy.LegacyCodec_v2225;
 
 /**
  * A Minecraft version whose clients the server accepts, with the codec its sessions speak.
  * <p>
  * The server's content (blocks, items, entities, biomes) is always that of {@link #NATIVE}. A
  * session of an older version is sent the same packets, and its codec translates what the older
- * client does not know while it encodes them, see {@link LegacyCodec_v2193}. Nothing outside the
+ * client does not know while it encodes them, see {@link LegacyCodec_v2225}. Nothing outside the
  * network layer has to care which version a player runs, but {@link #codec()} tells which one
  * when it matters.
  *
@@ -19,18 +19,18 @@ import org.powernukkitx.network.protocol.legacy.LegacyCodec_v2193;
  */
 public enum GameProtocol {
     /**
-     * Minecraft 1.26.50. Accepted only while {@code network-settings.multiVersion} is on.
+     * Minecraft 1.26.60. Accepted only while {@code network-settings.multiVersion} is on.
      */
-    V1_26_50(2193, LegacyCodec_v2193.CODEC),
+    V1_26_60(2225, LegacyCodec_v2225.CODEC),
     /**
-     * Minecraft 1.26.60, the version the server's content is from.
+     * Minecraft 1.26.70, the version the server's content is from.
      */
-    V1_26_60(2225, NetworkConstants.CODEC);
+    V1_26_70(2259, NetworkConstants.CODEC);
 
     /**
      * The version whose content the server runs, always accepted.
      */
-    public static final GameProtocol NATIVE = V1_26_60;
+    public static final GameProtocol NATIVE = V1_26_70;
 
     private static final GameProtocol[] VALUES = values();
 
@@ -53,7 +53,7 @@ public enum GameProtocol {
     }
 
     /**
-     * @return the Minecraft version, such as {@code 1.26.50}
+     * @return the Minecraft version, such as {@code 1.26.60}
      */
     public @NotNull String minecraftVersion() {
         return this.codec.getMinecraftVersion();

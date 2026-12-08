@@ -10,14 +10,14 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Translates biome ids for 1.26.50 clients. The biomes 1.26.60 added are shown as the closest one
- * 1.26.50 has, see {@link #FALLBACKS}; all others have the same id in both versions. Immutable and
+ * Translates biome ids for 1.26.60 clients. The biomes 1.26.70 added are shown as the closest one
+ * 1.26.60 has, see {@link #FALLBACKS}; all others have the same id in both versions. Immutable and
  * safe to share between threads.
  */
 @ApiStatus.Internal
 public final class BiomeDowngrade {
     /**
-     * Biomes 1.26.60 added, with the 1.26.50 biome they are shown as.
+     * Biomes 1.26.70 added, with the 1.26.60 biome they are shown as.
      */
     static final Map<String, String> FALLBACKS = Map.of(
         "minecraft:ice_caves", "minecraft:dripstone_caves"
@@ -50,8 +50,8 @@ public final class BiomeDowngrade {
     }
 
     /**
-     * @return the id a 1.26.50 client knows the biome {@code nativeId} as; the id itself for every
-     * biome 1.26.50 has and for ids no list has
+     * @return the id a 1.26.60 client knows the biome {@code nativeId} as; the id itself for every
+     * biome 1.26.60 has and for ids no list has
      */
     public int downgrade(int nativeId) {
         return this.downgrades.getOrDefault(nativeId, nativeId);
@@ -65,7 +65,7 @@ public final class BiomeDowngrade {
     }
 
     /**
-     * @return whether a 1.26.50 client knows the biome {@code name}, such as
+     * @return whether a 1.26.60 client knows the biome {@code name}, such as
      * {@code minecraft:plains}; names that are no vanilla biome, such as biome tags, count as known
      */
     public boolean isKnown(@NotNull String name) {

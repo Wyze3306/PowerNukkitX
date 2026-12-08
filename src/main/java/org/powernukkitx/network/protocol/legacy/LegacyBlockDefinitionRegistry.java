@@ -6,7 +6,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.powernukkitx.utils.RuntimeBlockDefinition;
 
 /**
- * The block definitions of a 1.26.50 session: resolves every block state hash the client sends to
+ * The block definitions of a 1.26.60 session: resolves every block state hash the client sends to
  * the server's, see {@link BlockDowngrade#upgrade(int)}. A state only the server knows resolves to
  * air, so a client can never name a block it was never shown.
  * <p>

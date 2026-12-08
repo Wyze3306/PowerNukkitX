@@ -26,7 +26,7 @@ import java.util.Set;
  * The ids one Minecraft version knows, read from a gamedata dump: block states with their hashes,
  * item runtime ids, entity identifiers and biome ids. Immutable once loaded.
  * <p>
- * The dumps of every version have the same layout, so this reads the bundled 1.26.50 data under
+ * The dumps of every version have the same layout, so this reads the bundled 1.26.60 data under
  * {@link #LEGACY_ROOT} as well as the server's own under {@link #NATIVE_ROOT}, which the
  * translation tables are built from, see {@link LegacyTables}.
  *
@@ -40,9 +40,9 @@ import java.util.Set;
 public record LegacyGameData(List<NbtMap> blocks, Object2IntMap<String> itemIds, Set<String> entityIds,
                              Object2IntMap<String> biomeIds) {
     /**
-     * The 1.26.50 (protocol 2193) dump bundled with the server.
+     * The 1.26.60 (protocol 2225) dump bundled with the server.
      */
-    public static final String LEGACY_ROOT = "multiversion/v2193/";
+    public static final String LEGACY_ROOT = "multiversion/v2225/";
     /**
      * The dump the server's own content is loaded from.
      */

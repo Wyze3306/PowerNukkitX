@@ -3,7 +3,7 @@ package org.powernukkitx.network.protocol.legacy;
 import io.netty.buffer.ByteBuf;
 import lombok.extern.slf4j.Slf4j;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
-import org.cloudburstmc.protocol.bedrock.codec.v2168.serializer.LevelChunkSerializer_v2168;
+import org.cloudburstmc.protocol.bedrock.codec.v2225.serializer.LevelChunkSerializer_v2225;
 import org.cloudburstmc.protocol.bedrock.codec.v2192.serializer.SubChunkSerializer_v2192;
 import org.cloudburstmc.protocol.bedrock.data.payload.chunk.SubChunkPacketData;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
@@ -16,13 +16,13 @@ import org.powernukkitx.level.DimensionEnum;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * The 1.26.50 serializers for chunk packets, which translate the chunk data with
+ * The 1.26.60 serializers for chunk packets, which translate the chunk data with
  * {@link LegacyChunkTranslator} while writing it. A packet whose data needs no translation is
- * written by the 1.26.50 serializer as it is; otherwise a copy carrying the translated data is,
+ * written by the 1.26.60 serializer as it is; otherwise a copy carrying the translated data is,
  * so the packet sent, which may be shared, is never changed.
  * <p>
  * Data sent through the client blob cache is not translated: the cache keys blobs by the hash of
- * their native bytes, so 1.26.50 sessions do not use it, see
+ * their native bytes, so 1.26.60 sessions do not use it, see
  * {@link org.powernukkitx.network.process.handler.ClientCacheStatusHandler}.
  */
 @Slf4j
@@ -33,7 +33,7 @@ final class LegacyChunkSerializers {
     private LegacyChunkSerializers() {
     }
 
-    static final class LevelChunk extends LevelChunkSerializer_v2168 {
+    static final class LevelChunk extends LevelChunkSerializer_v2225 {
         static final LevelChunk INSTANCE = new LevelChunk();
 
         @Override
@@ -114,9 +114,9 @@ final class LegacyChunkSerializers {
 
     private static void warnOnce(IllegalArgumentException e) {
         if (WARNED.compareAndSet(false, true)) {
-            log.warn("Sending chunk data to a 1.26.50 client untranslated, some blocks may show wrong: {}", e.getMessage());
+            log.warn("Sending chunk data to a 1.26.60 client untranslated, some blocks may show wrong: {}", e.getMessage());
         } else {
-            log.debug("Sending chunk data to a 1.26.50 client untranslated", e);
+            log.debug("Sending chunk data to a 1.26.60 client untranslated", e);
         }
     }
 }

@@ -46,7 +46,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /**
- * The packet translations of {@link LegacyCodec_v2193}, one method per packet.
+ * The packet translations of {@link LegacyCodec_v2225}, one method per packet.
  * <p>
  * An outbound method returns the packet it was given when nothing needs to change and a copy
  * otherwise, never changing the packet itself, see {@link RewritingSerializer}. Every raw item id
@@ -54,9 +54,17 @@ import java.util.function.Predicate;
  * item id twice moves it to another item.
  */
 final class LegacyRewriters {
-    /** Sounds 1.26.60 added, played as the closest one 1.26.50 has. */
-    static final Map<SoundEvent, SoundEvent> SOUND_FALLBACKS = Map.of(SoundEvent.ICE_BALL_BREAK, SoundEvent.GLASS);
-    /** Particles 1.26.60 added, shown as the closest one 1.26.50 has. */
+    /** Sounds 1.26.70 added, played as the closest one 1.26.60 has. */
+    static final Map<SoundEvent, SoundEvent> SOUND_FALLBACKS = Map.of(
+        SoundEvent.ICE_BALL_BREAK, SoundEvent.GLASS,
+        SoundEvent.ICE_BALL_THROW, SoundEvent.THROW,
+        SoundEvent.RECORD_FLURRY, SoundEvent.RECORD_CAT,
+        SoundEvent.IMITATE_FROSTBITE, SoundEvent.IMITATE_STRAY,
+        SoundEvent.CONVERT_TO_FROSTBITE, SoundEvent.CONVERT_TO_STRAY,
+        SoundEvent.CONVERT_TO_ZOMBIE, SoundEvent.CONVERT_HUSK_TO_ZOMBIE,
+        SoundEvent.CRACK, SoundEvent.BREAK_BLOCK
+    );
+    /** Particles 1.26.70 added, shown as the closest one 1.26.60 has. */
     static final Map<ParticleType, ParticleType> PARTICLE_FALLBACKS = Map.of(ParticleType.ICE_BALL_BREAK, ParticleType.SNOWBALL_POOF);
 
     private LegacyRewriters() {
@@ -150,7 +158,7 @@ final class LegacyRewriters {
     }
 
     /**
-     * Sound data a 1.26.50 client sends is played to everyone around, so a block state only 1.26.50
+     * Sound data a 1.26.60 client sends is played to everyone around, so a block state only 1.26.60
      * has must become the server's before it is passed on.
      */
     static void upgradeLevelSoundEvent(LevelSoundEventPacket packet) {
@@ -203,7 +211,7 @@ final class LegacyRewriters {
     }
 
     /**
-     * Leaves out the recipes involving anything 1.26.50 does not know, and translates the item ids
+     * Leaves out the recipes involving anything 1.26.60 does not know, and translates the item ids
      * of brewing and container mixes. Recipe network ids are kept as they are, since crafting
      * requests refer to them. Items inside the recipes that remain are translated by the codec
      * helper, by identifier.
@@ -303,7 +311,7 @@ final class LegacyRewriters {
     }
 
     /**
-     * @return the mix with 1.26.50 ids, or {@code null} when it involves an item or potion 1.26.50
+     * @return the mix with 1.26.60 ids, or {@code null} when it involves an item or potion 1.26.60
      * does not have
      */
     private static PotionMixDataEntry potionMix(ItemDowngrade items, PotionMixDataEntry mix) {
@@ -361,7 +369,7 @@ final class LegacyRewriters {
     }
 
     /**
-     * Leaves out the creative items 1.26.50 does not know; their network ids, which crafting
+     * Leaves out the creative items 1.26.60 does not know; their network ids, which crafting
      * requests refer to, and every group stay as they are.
      */
     static CreativeContentPacket creativeContent(CreativeContentPacket packet) {
@@ -383,8 +391,8 @@ final class LegacyRewriters {
     }
 
     /**
-     * Sends the items 1.26.50 knows with their 1.26.50 ids. Translating by identifier, so a palette
-     * that is already the 1.26.50 one comes out the same.
+     * Sends the items 1.26.60 knows with their 1.26.60 ids. Translating by identifier, so a palette
+     * that is already the 1.26.60 one comes out the same.
      */
     static ItemRegistryPacket itemRegistry(ItemRegistryPacket packet) {
         final ItemRegistryPacket copy = new ItemRegistryPacket();

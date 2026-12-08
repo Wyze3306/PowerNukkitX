@@ -8,8 +8,8 @@ import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.nbt.NbtMap;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
-import org.cloudburstmc.protocol.bedrock.codec.v2192.Bedrock_v2192;
 import org.cloudburstmc.protocol.bedrock.codec.v2225.Bedrock_v2225;
+import org.cloudburstmc.protocol.bedrock.codec.v2259.Bedrock_v2259;
 import org.cloudburstmc.protocol.bedrock.data.EncodingSettings;
 import org.cloudburstmc.protocol.bedrock.data.ParticleType;
 import org.cloudburstmc.protocol.bedrock.data.SoundEvent;
@@ -32,6 +32,7 @@ import org.cloudburstmc.protocol.bedrock.data.payload.crafting.ShapelessRecipePa
 import org.cloudburstmc.protocol.bedrock.data.payload.creative.CreativeItemEntryPayload;
 import org.cloudburstmc.protocol.bedrock.data.payload.creative.CreativeItemNetId;
 import org.cloudburstmc.protocol.bedrock.data.payload.skin.ArmSizeType;
+import org.cloudburstmc.protocol.bedrock.data.actor.ActorFlags;
 import org.cloudburstmc.protocol.bedrock.data.payload.skin.PieceType;
 import org.cloudburstmc.protocol.bedrock.data.payload.skin.SerializedPersonaPieceHandle;
 import org.cloudburstmc.protocol.bedrock.data.payload.skin.SerializedSkin;
@@ -63,14 +64,15 @@ import org.powernukkitx.network.protocol.GameProtocol;
 import org.powernukkitx.utils.RuntimeBlockDefinition;
 import org.powernukkitx.utils.RuntimeBlockDefinitionRegistry;
 
+import java.util.EnumSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Encodes with the 1.26.50 codec and decodes with the plain protocol library codec of that
- * version, the way a 1.26.50 client reads what the server sends.
+ * Encodes with the 1.26.60 codec and decodes with the plain protocol library codec of that
+ * version, the way a 1.26.60 client reads what the server sends.
  */
 class LegacyCodecTest {
     private static LegacyGameData nativeData;
@@ -88,26 +90,26 @@ class LegacyCodecTest {
 
     @Test
     void protocolsUseTheirCodecs() {
-        Assertions.assertSame(Bedrock_v2225.CODEC, NetworkConstants.CODEC);
+        Assertions.assertSame(Bedrock_v2259.CODEC, NetworkConstants.CODEC);
         Assertions.assertSame(NetworkConstants.CODEC, GameProtocol.NATIVE.codec(), "native sessions keep the library codec");
-        Assertions.assertSame(LegacyCodec_v2193.CODEC, GameProtocol.V1_26_50.codec());
-        Assertions.assertEquals(2193, LegacyCodec_v2193.CODEC.getProtocolVersion());
-        Assertions.assertEquals(GameProtocol.V1_26_50, GameProtocol.byProtocolVersion(2193));
+        Assertions.assertSame(LegacyCodec_v2225.CODEC, GameProtocol.V1_26_60.codec());
+        Assertions.assertEquals(2225, LegacyCodec_v2225.CODEC.getProtocolVersion());
         Assertions.assertEquals(GameProtocol.V1_26_60, GameProtocol.byProtocolVersion(2225));
-        Assertions.assertNull(GameProtocol.byProtocolVersion(2192));
+        Assertions.assertEquals(GameProtocol.V1_26_70, GameProtocol.byProtocolVersion(2259));
         Assertions.assertNull(GameProtocol.byProtocolVersion(2207));
-        Assertions.assertEquals(GameProtocol.V1_26_50, GameProtocol.byCodec(LegacyCodec_v2193.CODEC));
-        Assertions.assertNull(GameProtocol.byCodec(Bedrock_v2192.CODEC));
+        Assertions.assertNull(GameProtocol.byProtocolVersion(2193));
+        Assertions.assertEquals(GameProtocol.V1_26_60, GameProtocol.byCodec(LegacyCodec_v2225.CODEC));
+        Assertions.assertNull(GameProtocol.byCodec(Bedrock_v2225.CODEC));
     }
 
     @Test
     void wrapsTheSerializersThisLibraryVersionUses() {
         // The translations wrap these classes; a library update that swaps them needs a look
-        Assertions.assertEquals("LevelChunkSerializer_v2168",
-            Bedrock_v2192.CODEC.getPacketDefinition(LevelChunkPacket.class).getSerializer().getClass().getSimpleName());
+        Assertions.assertEquals("LevelChunkSerializer_v2225",
+            Bedrock_v2225.CODEC.getPacketDefinition(LevelChunkPacket.class).getSerializer().getClass().getSimpleName());
         Assertions.assertEquals("SubChunkSerializer_v2192",
-            Bedrock_v2192.CODEC.getPacketDefinition(SubChunkPacket.class).getSerializer().getClass().getSimpleName());
-        Assertions.assertEquals("BedrockCodecHelper_v2192", Bedrock_v2192.CODEC.createHelper().getClass().getSimpleName());
+            Bedrock_v2225.CODEC.getPacketDefinition(SubChunkPacket.class).getSerializer().getClass().getSimpleName());
+        Assertions.assertEquals("BedrockCodecHelper_v2225", Bedrock_v2225.CODEC.createHelper().getClass().getSimpleName());
     }
 
     @Test
@@ -116,15 +118,15 @@ class LegacyCodecTest {
         packet.setContainerId(0);
         packet.getSlots().add(item("minecraft:apple", 0));
         packet.getSlots().add(item("minecraft:breeze_rod", 0));
-        packet.getSlots().add(item("minecraft:ice_ball", 0));
+        packet.getSlots().add(item("minecraft:music_disc_flurry", 0));
         packet.getSlots().add(item("minecraft:splash_potion", 48));
         packet.getSlots().add(item("my:custom", 0, 10000));
 
         final InventoryContentPacket decoded = roundTrip(packet);
         Assertions.assertEquals("minecraft:apple", decoded.getSlots().get(0).getDefinition().getIdentifier());
-        Assertions.assertEquals(882, decoded.getSlots().get(0).getDefinition().getRuntimeId());
+        Assertions.assertEquals(886, decoded.getSlots().get(0).getDefinition().getRuntimeId());
         Assertions.assertEquals("minecraft:breeze_rod", decoded.getSlots().get(1).getDefinition().getIdentifier());
-        Assertions.assertEquals("minecraft:snowball", decoded.getSlots().get(2).getDefinition().getIdentifier());
+        Assertions.assertEquals("minecraft:music_disc_cat", decoded.getSlots().get(2).getDefinition().getIdentifier());
         Assertions.assertEquals("minecraft:splash_potion", decoded.getSlots().get(3).getDefinition().getIdentifier());
         Assertions.assertEquals(0, decoded.getSlots().get(3).getDamage());
         Assertions.assertEquals("my:custom", decoded.getSlots().get(4).getDefinition().getIdentifier());
@@ -137,7 +139,7 @@ class LegacyCodecTest {
         final ItemRegistryPacket packet = new ItemRegistryPacket();
         packet.getItemData().addAll(nativeDefinitions());
         final ItemRegistryPacket decoded = roundTrip(packet);
-        Assertions.assertEquals(legacyData.itemIds().size() + 1, decoded.getItemData().size(), "every 1.26.50 item and the custom one");
+        Assertions.assertEquals(legacyData.itemIds().size() + 1, decoded.getItemData().size(), "every 1.26.60 item and the custom one");
         for (ItemDefinition definition : decoded.getItemData()) {
             final int expected = definition.getIdentifier().equals("my:custom") ? 10000 : legacyData.itemIds().getInt(definition.getIdentifier());
             Assertions.assertEquals(expected, definition.getRuntimeId(), definition.getIdentifier());
@@ -149,8 +151,8 @@ class LegacyCodecTest {
     void recipesWithUnknownItemsAreLeftOut() {
         final CraftingDataPacket packet = new CraftingDataPacket();
         packet.getShapelessRecipes().add(shapeless("apples", 1, "minecraft:apple", "minecraft:breeze_rod"));
-        packet.getShapelessRecipes().add(shapeless("ice", 2, "minecraft:ice_ball", "minecraft:snowball"));
-        packet.getShapelessRecipes().add(shapeless("ice_in", 3, "minecraft:snowball", "minecraft:ice_ball"));
+        packet.getShapelessRecipes().add(shapeless("disc", 2, "minecraft:music_disc_flurry", "minecraft:snowball"));
+        packet.getShapelessRecipes().add(shapeless("disc_in", 3, "minecraft:snowball", "minecraft:music_disc_flurry"));
         packet.getPotionMixes().add(mix(0, "minecraft:apple", 47));
         packet.getPotionMixes().add(mix(0, "minecraft:breeze_rod", 5));
         packet.setClearRecipes(true);
@@ -159,7 +161,7 @@ class LegacyCodecTest {
         Assertions.assertEquals(1, decoded.getShapelessRecipes().size());
         final ShapelessRecipePayload recipe = decoded.getShapelessRecipes().getFirst();
         Assertions.assertEquals(1, recipe.getNetId().getRawId(), "network ids stay as they are");
-        Assertions.assertEquals(882, recipe.getResults().getFirst().getDefinition().getRuntimeId());
+        Assertions.assertEquals(886, recipe.getResults().getFirst().getDefinition().getRuntimeId());
         Assertions.assertEquals(1, decoded.getPotionMixes().size());
         Assertions.assertEquals(legacyData.itemIds().getInt("minecraft:breeze_rod"), decoded.getPotionMixes().getFirst().getReagentItemId());
         Assertions.assertEquals(legacyData.itemIds().getInt("minecraft:potion"), decoded.getPotionMixes().getFirst().getFromPotionId());
@@ -170,39 +172,45 @@ class LegacyCodecTest {
     void creativeItemsKeepTheirNetworkIds() {
         final CreativeContentPacket packet = new CreativeContentPacket();
         packet.getEntries().add(creative(1, "minecraft:apple", 0));
-        packet.getEntries().add(creative(2, "minecraft:ice_ball", 0));
+        packet.getEntries().add(creative(2, "minecraft:music_disc_flurry", 0));
         packet.getEntries().add(creative(3, "minecraft:potion", 47));
         packet.getEntries().add(creative(4, "minecraft:potion", 46));
 
         final CreativeContentPacket decoded = roundTrip(packet);
         Assertions.assertEquals(2, decoded.getEntries().size());
         Assertions.assertEquals(1, decoded.getEntries().get(0).getCreativeNetId().getID());
-        Assertions.assertEquals(882, decoded.getEntries().get(0).getItemInstance().getDefinition().getRuntimeId());
+        Assertions.assertEquals(886, decoded.getEntries().get(0).getItemInstance().getDefinition().getRuntimeId());
         Assertions.assertEquals(4, decoded.getEntries().get(1).getCreativeNetId().getID());
     }
 
     @Test
     void newSoundsAndParticlesHaveFallbacks() {
         final LevelSoundEventPacket sound = new LevelSoundEventPacket();
-        sound.setSoundEvent(SoundEvent.ICE_BALL_BREAK);
+        sound.setSoundEvent(SoundEvent.RECORD_FLURRY);
         sound.setPosition(Vector3f.ZERO);
-        sound.setActorIdentifier("minecraft:ice_ball");
+        sound.setActorIdentifier("minecraft:frostbite");
         final LevelSoundEventPacket decodedSound = roundTrip(sound);
-        Assertions.assertEquals(SoundEvent.GLASS, decodedSound.getSoundEvent());
-        Assertions.assertEquals("minecraft:snowball", decodedSound.getActorIdentifier());
-        Assertions.assertEquals(SoundEvent.ICE_BALL_BREAK, sound.getSoundEvent());
+        Assertions.assertEquals(SoundEvent.RECORD_CAT, decodedSound.getSoundEvent());
+        Assertions.assertEquals("minecraft:frostbite", decodedSound.getActorIdentifier(), "both versions know the frostbite");
+        Assertions.assertEquals(SoundEvent.RECORD_FLURRY, sound.getSoundEvent());
+
+        for (SoundEvent added : LegacyRewriters.SOUND_FALLBACKS.keySet()) {
+            final LevelSoundEventPacket each = new LevelSoundEventPacket();
+            each.setSoundEvent(added);
+            each.setPosition(Vector3f.ZERO);
+            each.setActorIdentifier("");
+            Assertions.assertDoesNotThrow(() -> roundTrip(each), added.name());
+        }
 
         final LevelEventPacket particle = new LevelEventPacket();
         particle.setType(ParticleType.ICE_BALL_BREAK);
         particle.setPosition(Vector3f.ZERO);
-        Assertions.assertThrows(Exception.class, () -> Bedrock_v2192.CODEC.tryEncode(Bedrock_v2192.CODEC.createHelper(), Unpooled.buffer(), particle),
-            "1.26.50 has no id for this particle");
-        Assertions.assertEquals(ParticleType.SNOWBALL_POOF, roundTrip(particle).getType());
+        Assertions.assertEquals(ParticleType.ICE_BALL_BREAK, roundTrip(particle).getType(), "1.26.60 already has this particle");
     }
 
     @Test
     void blockDataInEventsIsTranslatedButOtherDataIsNot() {
-        final int wire = hash(nativeData, "minecraft:redstone_wire", Map.of("redstone_signal", 4, "redstone_north", "up"));
+        final int wire = hash(nativeData, "minecraft:unpowered_repeater", Map.of("locked", (byte) 1, "repeater_delay", 1));
         final LevelSoundEventPacket place = new LevelSoundEventPacket();
         place.setSoundEvent(SoundEvent.PLACE);
         place.setPosition(Vector3f.ZERO);
@@ -221,12 +229,12 @@ class LegacyCodecTest {
         itemBreak.setType(ParticleType.ICON_CRACK);
         itemBreak.setPosition(Vector3f.ZERO);
         itemBreak.setData(nativeData.itemIds().getInt("minecraft:apple") << 16);
-        Assertions.assertEquals(882 << 16, roundTrip(itemBreak).getData());
+        Assertions.assertEquals(886 << 16, roundTrip(itemBreak).getData());
     }
 
     @Test
     void blockUpdatesAreTranslatedWithoutTouchingTheSharedPacket() {
-        final int wire = hash(nativeData, "minecraft:redstone_wire", Map.of("redstone_signal", 9, "redstone_east", "side"));
+        final int wire = hash(nativeData, "minecraft:unpowered_repeater", Map.of("locked", (byte) 1, "repeater_delay", 3, "minecraft:cardinal_direction", "east"));
         final UpdateBlockPacket packet = new UpdateBlockPacket();
         packet.setBlockPosition(Vector3i.from(1, 2, 3));
         packet.setDefinition(new RuntimeBlockDefinition(wire));
@@ -234,27 +242,32 @@ class LegacyCodecTest {
         final var definition = packet.getDefinition();
 
         final UpdateBlockPacket decoded = roundTrip(packet);
-        Assertions.assertEquals(hash(legacyData, "minecraft:redstone_wire", Map.of("redstone_signal", 9)), decoded.getDefinition().getRuntimeId());
+        Assertions.assertEquals(hash(legacyData, "minecraft:unpowered_repeater", Map.of("repeater_delay", 3, "minecraft:cardinal_direction", "east")),
+            decoded.getDefinition().getRuntimeId());
         Assertions.assertSame(definition, packet.getDefinition());
     }
 
     @Test
     void fallingBlocksShowTheirOldState() {
-        final int wire = hash(nativeData, "minecraft:redstone_wire", Map.of("redstone_signal", 5, "redstone_east", "side", "redstone_west", "up"));
+        final int wire = hash(nativeData, "minecraft:calcite_stairs", Map.of("weirdo_direction", 2, "upside_down_bit", (byte) 0));
         final SetActorDataPacket packet = new SetActorDataPacket();
         packet.setTargetRuntimeID(7);
         packet.getActorData().put(ActorDataTypes.VARIANT, wire);
-        packet.getActorData().put(ActorDataTypes.HEARTBEAT_SOUND_EVENT, SoundEvent.ICE_BALL_BREAK);
+        packet.getActorData().put(ActorDataTypes.HEARTBEAT_SOUND_EVENT, SoundEvent.CONVERT_TO_FROSTBITE);
+        packet.getActorData().setFlag(ActorFlags.HIDE_ARMOR, true);
+        packet.getActorData().setFlag(ActorFlags.ON_FIRE, true);
 
         final SetActorDataPacket decoded = roundTrip(packet);
-        Assertions.assertEquals(hash(legacyData, "minecraft:redstone_wire", Map.of("redstone_signal", 5)),
+        Assertions.assertEquals(hash(legacyData, "minecraft:diorite_stairs", Map.of("weirdo_direction", 2, "upside_down_bit", (byte) 0)),
             decoded.getActorData().get(ActorDataTypes.VARIANT));
-        Assertions.assertEquals(SoundEvent.GLASS, decoded.getActorData().get(ActorDataTypes.HEARTBEAT_SOUND_EVENT));
+        Assertions.assertEquals(SoundEvent.CONVERT_TO_STRAY, decoded.getActorData().get(ActorDataTypes.HEARTBEAT_SOUND_EVENT));
+        Assertions.assertEquals(EnumSet.of(ActorFlags.ON_FIRE), decoded.getActorData().getFlags(), "1.26.60 has no bit for hidden armor");
+        Assertions.assertTrue(packet.getActorData().getFlags().contains(ActorFlags.HIDE_ARMOR), "the packet sent is left as it was");
         Assertions.assertEquals(wire, packet.getActorData().get(ActorDataTypes.VARIANT));
     }
 
     @Test
-    void newEntitiesAreSentAsOldOnes() {
+    void entitiesBothVersionsKnowAreSentAsTheyAre() {
         final AddActorPacket packet = new AddActorPacket();
         packet.setTargetActorID(1);
         packet.setTargetRuntimeID(1);
@@ -262,12 +275,12 @@ class LegacyCodecTest {
         packet.setPosition(Vector3f.ZERO);
         packet.setVelocity(Vector3f.ZERO);
         packet.setRotation(org.cloudburstmc.math.vector.Vector2f.ZERO);
-        Assertions.assertEquals("minecraft:stray", roundTrip(packet).getActorType());
+        Assertions.assertEquals("minecraft:frostbite", roundTrip(packet).getActorType());
         Assertions.assertEquals("minecraft:frostbite", packet.getActorType());
     }
 
     @Test
-    void skinsLosePiecesTheOldVersionCannotName() {
+    void skinsKeepThePiecesBothVersionsName() {
         final SerializedSkin skin = new SerializedSkin();
         skin.setID("skin");
         skin.setResourcePatch("{}");
@@ -287,12 +300,10 @@ class LegacyCodecTest {
         skin.setProfileHash("");
 
         final ByteBuf buffer = Unpooled.buffer();
-        LegacyCodec_v2193.CODEC.createHelper().writeSerializedSkin(buffer, skin);
-        final SerializedSkin decoded = Bedrock_v2192.CODEC.createHelper().readSerializedSkin(buffer);
-        Assertions.assertEquals(1, decoded.getPersonaPieces().size());
-        Assertions.assertEquals(PieceType.HAIR, decoded.getPersonaPieces().getFirst().getPieceType());
-        Assertions.assertEquals(1, decoded.getPieceTintColors().size());
-        Assertions.assertEquals("", decoded.getPlayFabID());
+        LegacyCodec_v2225.CODEC.createHelper().writeSerializedSkin(buffer, skin);
+        final SerializedSkin decoded = Bedrock_v2225.CODEC.createHelper().readSerializedSkin(buffer);
+        Assertions.assertEquals(2, decoded.getPersonaPieces().size(), "1.26.60 names every piece 1.26.70 has");
+        Assertions.assertEquals(2, decoded.getPieceTintColors().size());
         Assertions.assertEquals(2, skin.getPersonaPieces().size());
     }
 
@@ -303,40 +314,41 @@ class LegacyCodecTest {
         packet.setTargetRuntimeID(1);
         packet.setType(ActorEvent.FEED);
         packet.setData(apple << 16);
-        Assertions.assertEquals(882 << 16, roundTrip(packet).getData());
+        Assertions.assertEquals(886 << 16, roundTrip(packet).getData());
 
-        // What a 1.26.50 client sends for the apple it eats
+        // What a 1.26.60 client sends for the apple it eats
         final ActorEventPacket client = new ActorEventPacket();
         client.setTargetRuntimeID(1);
         client.setType(ActorEvent.FEED);
-        client.setData(882 << 16);
+        client.setData(886 << 16);
         final ByteBuf buffer = Unpooled.buffer();
-        Bedrock_v2192.CODEC.tryEncode(Bedrock_v2192.CODEC.createHelper(), buffer, client);
-        final ActorEventPacket received = (ActorEventPacket) LegacyCodec_v2193.CODEC.tryDecode(legacyHelper(LegacyCodec_v2193.CODEC),
-            buffer, LegacyCodec_v2193.CODEC.getPacketDefinition(ActorEventPacket.class).getId());
+        Bedrock_v2225.CODEC.tryEncode(Bedrock_v2225.CODEC.createHelper(), buffer, client);
+        final ActorEventPacket received = (ActorEventPacket) LegacyCodec_v2225.CODEC.tryDecode(legacyHelper(LegacyCodec_v2225.CODEC),
+            buffer, LegacyCodec_v2225.CODEC.getPacketDefinition(ActorEventPacket.class).getId());
         Assertions.assertEquals(apple << 16, received.getData());
     }
 
     @Test
     void clientItemIdsNeverResolveToAnotherItem() {
-        // A 1.26.50 client sending the server's id of an apple must not get a breeze rod or
-        // anything else; it resolves to nothing
-        Assertions.assertNull(legacyItems.getDefinition(nativeData.itemIds().getInt("minecraft:apple")));
-        Assertions.assertEquals("minecraft:apple", legacyItems.getDefinition(882).getIdentifier());
+        // The server's id of an apple is glow berries for a 1.26.60 client, and an id only the
+        // server has resolves to nothing
+        Assertions.assertEquals("minecraft:glow_berries", legacyItems.getDefinition(nativeData.itemIds().getInt("minecraft:apple")).getIdentifier());
+        Assertions.assertNull(legacyItems.getDefinition(888));
+        Assertions.assertEquals("minecraft:apple", legacyItems.getDefinition(886).getIdentifier());
     }
 
     @Test
     void chunkSectionsAreTranslatedInPlace() {
         final int air = hash(nativeData, "minecraft:air", Map.of());
         final int stone = hash(nativeData, "minecraft:stone", Map.of());
-        final int wire = hash(nativeData, "minecraft:redstone_wire", Map.of("redstone_signal", 15, "redstone_west", "up"));
+        final int wire = hash(nativeData, "minecraft:scaffolding", Map.of("bottom", (byte) 0, "stability", 2));
         final int legacyWire = LegacyTables.get().blocks().downgrade(wire);
 
         final ByteBuf plain = chunk(air, stone, 1);
         Assertions.assertNull(LegacyChunkTranslator.translateLevelChunk(plain, 2, 2, LegacyTables.get()), "nothing to change");
 
         final ByteBuf withWire = chunk(air, wire, 196);
-        final ByteBuf expected = chunk(air, legacyWire, 188);
+        final ByteBuf expected = chunk(air, legacyWire, 196);
         final int readerIndex = withWire.readerIndex();
         final ByteBuf translated = LegacyChunkTranslator.translateLevelChunk(withWire, 2, 2, LegacyTables.get());
         Assertions.assertNotNull(translated);
@@ -417,9 +429,9 @@ class LegacyCodecTest {
     private static <T extends BedrockPacket> T roundTrip(T packet) {
         final ByteBuf buffer = Unpooled.buffer();
         try {
-            LegacyCodec_v2193.CODEC.tryEncode(legacyHelper(LegacyCodec_v2193.CODEC), buffer, packet);
-            final int id = Bedrock_v2192.CODEC.getPacketDefinition(packet.getClass()).getId();
-            return (T) Bedrock_v2192.CODEC.tryDecode(legacyHelper(Bedrock_v2192.CODEC), buffer, id);
+            LegacyCodec_v2225.CODEC.tryEncode(legacyHelper(LegacyCodec_v2225.CODEC), buffer, packet);
+            final int id = Bedrock_v2225.CODEC.getPacketDefinition(packet.getClass()).getId();
+            return (T) Bedrock_v2225.CODEC.tryDecode(legacyHelper(Bedrock_v2225.CODEC), buffer, id);
         } finally {
             buffer.release();
         }

@@ -1871,12 +1871,10 @@ public class Server {
         entry.setActorUniqueID(entityId);
         entry.setPlayerName(name);
         entry.setXblXUID(xboxUserId);
-        final SerializedSkin serializedSkin = SkinConverter.toSerializedSkin(skin.getSkin(), skin.isTrusted());
-        // Since 1.26.60 the PlayFab id travels in the entry, not in the skin, and must not be null
-        entry.setPlayFabID(serializedSkin.getPlayFabID());
+        entry.setPlayFabID(Objects.requireNonNullElse(skin.getSkin().getPlayFabId(), ""));
         entry.setPlatformOnlineID("");
         entry.setBuildPlatform(BuildPlatform.UNKNOWN);
-        entry.setSerializedSkin(serializedSkin);
+        entry.setSerializedSkin(SkinConverter.toSerializedSkin(skin.getSkin(), skin.isTrusted()));
         entry.setPlayerColor(color.getRGB());
 
         pk.getEntries().add(entry);
@@ -1943,11 +1941,10 @@ public class Server {
             entry.setActorUniqueID(value.getId());
             entry.setPlayerName(value.getName());
             entry.setXblXUID(value.getXUID());
-            final SerializedSkin serializedSkin = SkinConverter.toSerializedSkin(value.getSkin().getSkin(), value.getSkin().isTrusted());
-            entry.setPlayFabID(serializedSkin.getPlayFabID());
+            entry.setPlayFabID(Objects.requireNonNullElse(value.getSkin().getSkin().getPlayFabId(), ""));
             entry.setPlatformOnlineID("");
             entry.setBuildPlatform(BuildPlatform.UNKNOWN);
-            entry.setSerializedSkin(serializedSkin);
+            entry.setSerializedSkin(SkinConverter.toSerializedSkin(value.getSkin().getSkin(), value.getSkin().isTrusted()));
             entry.setPlayerColor(value.getLocatorBarColor().getRGB());
 
             pk.getEntries().add(entry);

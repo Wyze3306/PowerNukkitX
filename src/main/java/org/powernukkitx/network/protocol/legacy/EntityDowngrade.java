@@ -8,14 +8,14 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Translates entity identifiers for 1.26.50 clients. The entities 1.26.60 added are shown as the
- * closest one 1.26.50 has, see {@link #FALLBACKS}; every other identifier, custom ones included, is
+ * Translates entity identifiers for 1.26.60 clients. The entities 1.26.70 added are shown as the
+ * closest one 1.26.60 has, see {@link #FALLBACKS}; every other identifier, custom ones included, is
  * the same in both versions. Immutable and safe to share between threads.
  */
 @ApiStatus.Internal
 public final class EntityDowngrade {
     /**
-     * Entities 1.26.60 added, with the 1.26.50 entity they are shown as.
+     * Entities 1.26.70 added, with the 1.26.60 entity they are shown as.
      */
     static final Map<String, String> FALLBACKS = Map.of(
         "minecraft:frostbite", "minecraft:stray",
@@ -35,21 +35,21 @@ public final class EntityDowngrade {
     }
 
     /**
-     * @return the identifier a 1.26.50 client is sent for {@code identifier}
+     * @return the identifier a 1.26.60 client is sent for {@code identifier}
      */
     public @NotNull String downgrade(@NotNull String identifier) {
         return this.added.contains(identifier) ? FALLBACKS.getOrDefault(identifier, identifier) : identifier;
     }
 
     /**
-     * @return whether 1.26.60 added the entity {@code identifier}, so 1.26.50 does not know it
+     * @return whether 1.26.70 added the entity {@code identifier}, so 1.26.60 does not know it
      */
     public boolean isAdded(@NotNull String identifier) {
         return this.added.contains(identifier);
     }
 
     /**
-     * @return the vanilla entities 1.26.50 does not know
+     * @return the vanilla entities 1.26.60 does not know
      */
     public @NotNull Set<String> added() {
         return this.added;

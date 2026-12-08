@@ -5,11 +5,11 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * The tables that translate the server's content to what a 1.26.50 (protocol 2193) client knows:
+ * The tables that translate the server's content to what a 1.26.60 (protocol 2225) client knows:
  * block states, items, entities and biomes.
  * <p>
- * Built once from the server's game data and the bundled 1.26.50 data, see {@link LegacyGameData},
- * the first time a 1.26.50 session needs them. They only depend on those two dumps: custom blocks,
+ * Built once from the server's game data and the bundled 1.26.60 data, see {@link LegacyGameData},
+ * the first time a 1.26.60 session needs them. They only depend on those two dumps: custom blocks,
  * items and entities are the same in both versions and pass through unchanged, so registering
  * content later never makes them stale. Immutable, so any thread may use them, including level
  * threads ticking in parallel.
@@ -32,7 +32,7 @@ public final class LegacyTables {
     }
 
     /**
-     * @return the tables for the bundled 1.26.50 data, built on first use
+     * @return the tables for the bundled 1.26.60 data, built on first use
      * @throws java.io.UncheckedIOException when the game data cannot be read
      */
     public static @NotNull LegacyTables get() {
@@ -43,9 +43,9 @@ public final class LegacyTables {
                 if (tables == null) {
                     final long start = System.nanoTime();
                     tables = build(LegacyGameData.load(LegacyGameData.NATIVE_ROOT), LegacyGameData.load(LegacyGameData.LEGACY_ROOT));
-                    log.debug("Built the 1.26.50 translation tables in {} ms", (System.nanoTime() - start) / 1_000_000);
+                    log.debug("Built the 1.26.60 translation tables in {} ms", (System.nanoTime() - start) / 1_000_000);
                     if (tables.blocks.misses() > 0) {
-                        log.warn("{} block states have no 1.26.50 counterpart and are sent as another state of their block",
+                        log.warn("{} block states have no 1.26.60 counterpart and are sent as another state of their block",
                             tables.blocks.misses());
                     }
                     instance = tables;

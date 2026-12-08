@@ -11,7 +11,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.powernukkitx.block.BlockState;
 import org.powernukkitx.level.format.palette.RuntimeDataSerializer;
-import org.powernukkitx.level.updater.block.BlockStateUpdater_1_26_60;
+import org.powernukkitx.level.updater.block.BlockStateUpdater_1_26_70;
 import org.powernukkitx.utils.HashUtils;
 
 import java.util.HashMap;
@@ -20,12 +20,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Translates block state hashes between the server's palette and the 1.26.50 one.
+ * Translates block state hashes between the server's palette and the 1.26.60 one.
  * <p>
  * A hash is computed from the block name and its properties, so the two palettes share every state
  * that did not change, and those map to themselves. That covers custom blocks too, which neither
- * palette lists. The states 1.26.60 added, or changed by giving a block new properties, are sent
- * as the 1.26.50 state left after dropping what that version does not know, with the new blocks
+ * palette lists. The states 1.26.70 added, or changed by giving a block new properties, are sent
+ * as the 1.26.60 state left after dropping what that version does not know, with the new blocks
  * swapped for the closest old one, see {@link #RENAMED}.
  * <p>
  * Downgrading is idempotent: a hash that comes out of {@link #downgrade(int)} maps to itself.
@@ -34,12 +34,42 @@ import java.util.Set;
 @ApiStatus.Internal
 public final class BlockDowngrade {
     /**
-     * Blocks 1.26.60 added, with the 1.26.50 block they are shown as.
+     * Blocks 1.26.70 added, with the 1.26.60 block they are shown as.
      */
-    static final Map<String, String> RENAMED = Map.of(
-        "minecraft:icicle", "minecraft:pointed_dripstone",
-        "minecraft:ice_crystal", "minecraft:amethyst_cluster",
-        "minecraft:disc_press", "minecraft:stonecutter_block"
+    static final Map<String, String> RENAMED = Map.ofEntries(
+        // Same shape first: a full block shown as a slab, or the reverse, makes the client
+        // predict collisions the server does not have
+        Map.entry("minecraft:icicle", "minecraft:pointed_dripstone"),
+        Map.entry("minecraft:ice_crystal", "minecraft:amethyst_cluster"),
+        Map.entry("minecraft:disc_press", "minecraft:stonecutter_block"),
+        Map.entry("minecraft:brittle_ice", "minecraft:ice"),
+        Map.entry("minecraft:chiseled_packed_ice", "minecraft:packed_ice"),
+        Map.entry("minecraft:packed_ice_bricks", "minecraft:packed_ice"),
+        Map.entry("minecraft:packed_ice_brick_slab", "minecraft:prismarine_brick_slab"),
+        Map.entry("minecraft:packed_ice_brick_double_slab", "minecraft:prismarine_brick_double_slab"),
+        Map.entry("minecraft:packed_ice_brick_stairs", "minecraft:prismarine_bricks_stairs"),
+        Map.entry("minecraft:packed_ice_brick_wall", "minecraft:prismarine_wall"),
+        Map.entry("minecraft:chiseled_soulshale", "minecraft:soul_soil"),
+        Map.entry("minecraft:calcite_pillar", "minecraft:quartz_pillar"),
+        Map.entry("minecraft:calcite_slab", "minecraft:diorite_slab"),
+        Map.entry("minecraft:calcite_double_slab", "minecraft:diorite_double_slab"),
+        Map.entry("minecraft:calcite_stairs", "minecraft:diorite_stairs"),
+        Map.entry("minecraft:calcite_wall", "minecraft:diorite_wall"),
+        Map.entry("minecraft:polished_calcite", "minecraft:polished_diorite"),
+        Map.entry("minecraft:polished_calcite_slab", "minecraft:polished_diorite_slab"),
+        Map.entry("minecraft:polished_calcite_double_slab", "minecraft:polished_diorite_double_slab"),
+        Map.entry("minecraft:polished_calcite_stairs", "minecraft:polished_diorite_stairs"),
+        Map.entry("minecraft:polished_calcite_wall", "minecraft:diorite_wall"),
+        Map.entry("minecraft:polished_calcite_bricks", "minecraft:quartz_bricks"),
+        Map.entry("minecraft:polished_calcite_brick_slab", "minecraft:smooth_quartz_slab"),
+        Map.entry("minecraft:polished_calcite_brick_double_slab", "minecraft:smooth_quartz_double_slab"),
+        Map.entry("minecraft:polished_calcite_brick_stairs", "minecraft:smooth_quartz_stairs"),
+        Map.entry("minecraft:polished_calcite_brick_wall", "minecraft:diorite_wall"),
+        Map.entry("minecraft:snow_bricks", "minecraft:snow"),
+        Map.entry("minecraft:snow_brick_slab", "minecraft:smooth_quartz_slab"),
+        Map.entry("minecraft:snow_brick_double_slab", "minecraft:smooth_quartz_double_slab"),
+        Map.entry("minecraft:snow_brick_stairs", "minecraft:smooth_quartz_stairs"),
+        Map.entry("minecraft:snow_brick_wall", "minecraft:diorite_wall")
     );
     private static final String AIR = "minecraft:air";
 
@@ -88,7 +118,7 @@ public final class BlockDowngrade {
             }
             final String name = block.getString("name");
             final NbtMapBuilder states = block.getCompound("states").toBuilder();
-            BlockStateUpdater_1_26_60.ADDED_PROPERTIES.getOrDefault(name, Map.of()).forEach((property, value) -> {
+            BlockStateUpdater_1_26_70.ADDED_PROPERTIES.getOrDefault(name, Map.of()).forEach((property, value) -> {
                 if (!states.containsKey(property)) {
                     states.put(property, value);
                 }
@@ -105,15 +135,15 @@ public final class BlockDowngrade {
     }
 
     /**
-     * @return the hash a 1.26.50 client knows the state {@code nativeHash} as; the hash itself for
-     * every state 1.26.50 has, and for hashes no palette lists, such as custom blocks
+     * @return the hash a 1.26.60 client knows the state {@code nativeHash} as; the hash itself for
+     * every state 1.26.60 has, and for hashes no palette lists, such as custom blocks
      */
     public int downgrade(int nativeHash) {
         return this.downgrades.getOrDefault(nativeHash, nativeHash);
     }
 
     /**
-     * @return whether 1.26.50 knows the state {@code nativeHash} under another hash, so that
+     * @return whether 1.26.60 knows the state {@code nativeHash} under another hash, so that
      * {@link #downgrade(int)} changes it
      */
     public boolean isChanged(int nativeHash) {
@@ -121,7 +151,7 @@ public final class BlockDowngrade {
     }
 
     /**
-     * Resolves a hash a 1.26.50 client sent. A state only 1.26.50 has becomes the server state it
+     * Resolves a hash a 1.26.60 client sent. A state only 1.26.60 has becomes the server state it
      * turned into; a state only the server has, which such a client cannot know, becomes air rather
      * than a block the client never saw. Anything else is the same in both versions.
      *
@@ -135,21 +165,21 @@ public final class BlockDowngrade {
     }
 
     /**
-     * @return whether {@code legacyHash} names a state only 1.26.50 has
+     * @return whether {@code legacyHash} names a state only 1.26.60 has
      */
     public boolean isLegacyOnly(int legacyHash) {
         return this.upgrades.containsKey(legacyHash);
     }
 
     /**
-     * @return writes a block state as its 1.26.50 hash, for chunk palettes
+     * @return writes a block state as its 1.26.60 hash, for chunk palettes
      */
     public @NotNull RuntimeDataSerializer<BlockState> serializer() {
         return this.serializer;
     }
 
     /**
-     * @return how many server states 1.26.50 has no state for, even after dropping properties,
+     * @return how many server states 1.26.60 has no state for, even after dropping properties,
      * which are sent as the first state of that block instead
      */
     public int misses() {
@@ -157,14 +187,14 @@ public final class BlockDowngrade {
     }
 
     /**
-     * @return the server states that have another hash in 1.26.50
+     * @return the server states that have another hash in 1.26.60
      */
     public @NotNull IntSet changedHashes() {
         return IntSets.unmodifiable(new IntOpenHashSet(this.downgrades.keySet()));
     }
 
     /**
-     * @return the 1.26.50 states that have another hash on the server
+     * @return the 1.26.60 states that have another hash on the server
      */
     public @NotNull IntSet legacyOnlyHashes() {
         return IntSets.unmodifiable(new IntOpenHashSet(this.upgrades.keySet()));

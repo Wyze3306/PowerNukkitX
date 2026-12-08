@@ -9,7 +9,7 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.powernukkitx.level.updater.block.BlockStateUpdater_1_26_60;
+import org.powernukkitx.level.updater.block.BlockStateUpdater_1_26_70;
 import org.powernukkitx.utils.HashUtils;
 import org.powernukkitx.utils.RuntimeBlockDefinition;
 
@@ -35,10 +35,10 @@ class LegacyTablesTest {
     @Test
     void bundledFilesAreTheRecordedOnes() throws Exception {
         final Map<String, String> expected = Map.of(
-            "block_palette.nbt", "d83f382577fdecfca2e9e98ae9a591f3735e32891c476a79cb2ddca8f866db9f",
-            "item_palette.json", "a400cd230acaeec957afa44ab227559af5b4b2e4ed312b91fe73dcc01170060a",
-            "entity_identifiers.nbt", "3214a260feaa3db611c9baf513722fdbf26726d0582fca0be6771051a455f0c8",
-            "biomes.json", "6e91fc91c295d032010a67d3d47023c700f79040e6989cf6d7f460238d34c650"
+            "block_palette.nbt", "98990428b6388cd30b572409584fd0d3f700c3eda0c1a1f02741836c3985846f",
+            "item_palette.json", "010b8cf93bc2d0c3adbf49b33e3eb41b90450740543adc406990d13f4feca829",
+            "entity_identifiers.nbt", "f20aeffa3ec5669c6d9d96ea6b443f6219e601644d2c0cbe692a4cc505a88005",
+            "biomes.json", "c13a13d0b5efb007f9a91fbeeaee3040207d1548a73df8beff296360d156b000"
         );
         for (Map.Entry<String, String> file : expected.entrySet()) {
             try (InputStream stream = LegacyTablesTest.class.getClassLoader()
@@ -65,15 +65,15 @@ class LegacyTablesTest {
     @Test
     void onlyTheReshapedAndAddedBlocksChange() {
         final IntSet legacyHashes = hashes(legacyData);
-        Assertions.assertEquals(23930, nativeData.blocks().size());
-        Assertions.assertEquals(22091, legacyData.blocks().size());
+        Assertions.assertEquals(25047, nativeData.blocks().size());
+        Assertions.assertEquals(23930, legacyData.blocks().size());
 
         final BlockDowngrade blocks = tables.blocks();
-        Assertions.assertEquals(0, blocks.misses(), "every server state has a 1.26.50 counterpart");
-        Assertions.assertEquals(1872, blocks.changedHashes().size());
-        Assertions.assertEquals(33, blocks.legacyOnlyHashes().size());
+        Assertions.assertEquals(0, blocks.misses(), "every server state has a 1.26.60 counterpart");
+        Assertions.assertEquals(1165, blocks.changedHashes().size());
+        Assertions.assertEquals(48, blocks.legacyOnlyHashes().size());
 
-        final Set<String> changedNames = new HashSet<>(BlockStateUpdater_1_26_60.ADDED_PROPERTIES.keySet());
+        final Set<String> changedNames = new HashSet<>(BlockStateUpdater_1_26_70.ADDED_PROPERTIES.keySet());
         changedNames.addAll(BlockDowngrade.RENAMED.keySet());
         int same = 0;
         for (NbtMap block : nativeData.blocks()) {
@@ -87,14 +87,21 @@ class LegacyTablesTest {
                 same++;
             }
         }
-        Assertions.assertEquals(22058, same);
+        Assertions.assertEquals(23882, same);
     }
 
     @Test
     void newBlocksBecomeTheirClosestOldBlockWithTheSameProperties() {
-        final NbtMap wire = state(nativeData, "minecraft:redstone_wire", Map.of("redstone_signal", 7, "redstone_east", "side"));
-        final NbtMap oldWire = state(legacyData, "minecraft:redstone_wire", Map.of("redstone_signal", 7));
-        Assertions.assertEquals(oldWire.getInt("network_id"), tables.blocks().downgrade(wire.getInt("network_id")));
+        final NbtMap repeater = state(nativeData, "minecraft:unpowered_repeater",
+            Map.of("locked", (byte) 1, "repeater_delay", 2, "minecraft:cardinal_direction", "west"));
+        final NbtMap oldRepeater = state(legacyData, "minecraft:unpowered_repeater",
+            Map.of("repeater_delay", 2, "minecraft:cardinal_direction", "west"));
+        Assertions.assertEquals(oldRepeater.getInt("network_id"), tables.blocks().downgrade(repeater.getInt("network_id")));
+
+        // A new block keeps its shape: the stairs stay stairs facing the same way
+        final NbtMap stairs = state(nativeData, "minecraft:calcite_stairs", Map.of("weirdo_direction", 3, "upside_down_bit", (byte) 1));
+        final NbtMap oldStairs = state(legacyData, "minecraft:diorite_stairs", Map.of("weirdo_direction", 3, "upside_down_bit", (byte) 1));
+        Assertions.assertEquals(oldStairs.getInt("network_id"), tables.blocks().downgrade(stairs.getInt("network_id")));
     }
 
     @Test
@@ -105,14 +112,13 @@ class LegacyTablesTest {
             final int upgraded = blocks.upgrade(block.getInt("network_id"));
             Assertions.assertTrue(nativeHashes.contains(upgraded), block.toString());
         }
-        final NbtMap oldWire = state(legacyData, "minecraft:redstone_wire", Map.of("redstone_signal", 3));
-        final NbtMap wire = state(nativeData, "minecraft:redstone_wire", Map.of("redstone_signal", 3, "redstone_east", "none",
-            "redstone_north", "none", "redstone_south", "none", "redstone_west", "none"));
-        Assertions.assertEquals(wire.getInt("network_id"), blocks.upgrade(oldWire.getInt("network_id")));
+        final NbtMap oldScaffolding = state(legacyData, "minecraft:scaffolding", Map.of("stability", 3));
+        final NbtMap scaffolding = state(nativeData, "minecraft:scaffolding", Map.of("stability", 3, "bottom", (byte) 0));
+        Assertions.assertEquals(scaffolding.getInt("network_id"), blocks.upgrade(oldScaffolding.getInt("network_id")));
 
         final int air = state(nativeData, "minecraft:air", Map.of()).getInt("network_id");
-        final NbtMap sideWire = state(nativeData, "minecraft:redstone_wire", Map.of("redstone_signal", 3, "redstone_east", "side"));
-        Assertions.assertEquals(air, blocks.upgrade(sideWire.getInt("network_id")), "a state the client cannot know is air");
+        final NbtMap bottom = state(nativeData, "minecraft:scaffolding", Map.of("stability", 3, "bottom", (byte) 1));
+        Assertions.assertEquals(air, blocks.upgrade(bottom.getInt("network_id")), "a state the client cannot know is air");
         Assertions.assertEquals(123456789, blocks.upgrade(123456789), "unknown hashes resolve as on the native protocol");
     }
 
@@ -138,16 +144,15 @@ class LegacyTablesTest {
                 moved++;
             }
         }
-        Assertions.assertEquals(82, moved);
-        Assertions.assertEquals(2078, nativeData.itemIds().size());
-        Assertions.assertEquals(2076, legacyData.itemIds().size());
+        Assertions.assertEquals(44, moved);
+        Assertions.assertEquals(2109, nativeData.itemIds().size());
+        Assertions.assertEquals(2078, legacyData.itemIds().size());
 
         final int apple = nativeData.itemIds().getInt("minecraft:apple");
-        final int breezeRod = nativeData.itemIds().getInt("minecraft:breeze_rod");
-        Assertions.assertEquals(882, breezeRod);
-        Assertions.assertEquals(882, items.downgradeId(apple), "1.26.50 knows apples as 882");
-        Assertions.assertEquals(apple, items.upgradeId(882), "and 882 from such a client is an apple, never a breeze rod");
-        Assertions.assertEquals(0, items.upgradeId(apple), "an id only the server has cannot come from a 1.26.50 client");
+        Assertions.assertEquals(887, apple);
+        Assertions.assertEquals(886, items.downgradeId(apple), "1.26.60 knows apples as 886");
+        Assertions.assertEquals(apple, items.upgradeId(886), "and 886 from such a client is an apple, never the item the server has there");
+        Assertions.assertEquals(0, items.upgradeId(888), "an id only the server has cannot come from a 1.26.60 client");
         Assertions.assertEquals(10003, items.upgradeId(10003), "custom items keep their id");
         Assertions.assertEquals(10003, items.downgradeId(10003));
     }
@@ -202,21 +207,31 @@ class LegacyTablesTest {
         final int potion = nativeData.itemIds().getInt("minecraft:potion");
         Assertions.assertEquals(legacyData.itemIds().getInt("minecraft:potion") << 16, items.downgradePacked(potion << 16 | 48));
         final int apple = nativeData.itemIds().getInt("minecraft:apple");
-        Assertions.assertEquals(882 << 16 | 3, items.downgradePacked(apple << 16 | 3));
-        Assertions.assertEquals(apple << 16 | 3, items.upgradePacked(882 << 16 | 3));
+        Assertions.assertEquals(886 << 16 | 3, items.downgradePacked(apple << 16 | 3));
+        Assertions.assertEquals(apple << 16 | 3, items.upgradePacked(886 << 16 | 3));
     }
 
     @Test
     void blockItemsCarryTheirOldState() {
-        final NbtMap chorus = state(nativeData, "minecraft:chorus_plant", Map.of("minecraft:connection_up", (byte) 1));
+        final NbtMap scaffolding = state(nativeData, "minecraft:scaffolding", Map.of("bottom", (byte) 1, "stability", 0));
         final ItemData item = ItemData.builder()
-            .definition(new SimpleItemDefinition("minecraft:chorus_plant", nativeData.itemIds().getInt("minecraft:chorus_plant"), false))
-            .blockDefinition(new RuntimeBlockDefinition(chorus.getInt("network_id")))
+            .definition(new SimpleItemDefinition("minecraft:scaffolding", nativeData.itemIds().getInt("minecraft:scaffolding"), false))
+            .blockDefinition(new RuntimeBlockDefinition(scaffolding.getInt("network_id")))
             .count(1).build();
         final ItemData legacy = tables.items().downgrade(item);
-        Assertions.assertEquals("minecraft:chorus_plant", legacy.getDefinition().getIdentifier());
-        Assertions.assertEquals(legacyData.itemIds().getInt("minecraft:chorus_plant"), legacy.getDefinition().getRuntimeId());
-        Assertions.assertEquals(state(legacyData, "minecraft:chorus_plant", Map.of()).getInt("network_id"), legacy.getBlockDefinition().getRuntimeId());
+        Assertions.assertEquals("minecraft:scaffolding", legacy.getDefinition().getIdentifier());
+        Assertions.assertEquals(legacyData.itemIds().getInt("minecraft:scaffolding"), legacy.getDefinition().getRuntimeId());
+        Assertions.assertEquals(state(legacyData, "minecraft:scaffolding", Map.of("stability", 0)).getInt("network_id"),
+            legacy.getBlockDefinition().getRuntimeId());
+
+        final NbtMap slab = state(nativeData, "minecraft:snow_brick_slab", Map.of("minecraft:vertical_half", "top"));
+        final ItemData newBlock = tables.items().downgrade(ItemData.builder()
+            .definition(new SimpleItemDefinition("minecraft:snow_brick_slab", nativeData.itemIds().getInt("minecraft:snow_brick_slab"), false))
+            .blockDefinition(new RuntimeBlockDefinition(slab.getInt("network_id")))
+            .count(1).build());
+        Assertions.assertEquals("minecraft:smooth_quartz_slab", newBlock.getDefinition().getIdentifier());
+        Assertions.assertEquals(state(legacyData, "minecraft:smooth_quartz_slab", Map.of("minecraft:vertical_half", "top")).getInt("network_id"),
+            newBlock.getBlockDefinition().getRuntimeId());
     }
 
     @Test
@@ -225,7 +240,7 @@ class LegacyTablesTest {
         nativeData.itemIds().forEach((identifier, id) -> definitions.add(new SimpleItemDefinition(identifier, id, false)));
         definitions.add(new SimpleItemDefinition("my:custom", 10000, true));
         final var legacy = tables.items().downgradePalette(definitions);
-        Assertions.assertEquals(2077, legacy.size());
+        Assertions.assertEquals(2079, legacy.size());
         final IntSet ids = new IntOpenHashSet();
         for (ItemDefinition definition : legacy) {
             Assertions.assertTrue(ids.add(definition.getRuntimeId()), "duplicate id " + definition.getRuntimeId());
@@ -235,16 +250,17 @@ class LegacyTablesTest {
     @Test
     void addedEntitiesAndBiomesHaveFallbacks() {
         final EntityDowngrade entities = tables.entities();
-        Assertions.assertEquals(EntityDowngrade.FALLBACKS.keySet(), entities.added());
+        Assertions.assertTrue(EntityDowngrade.FALLBACKS.keySet().containsAll(entities.added()), entities.added().toString());
         for (String fallback : EntityDowngrade.FALLBACKS.values()) {
             Assertions.assertTrue(legacyData.entityIds().contains(fallback), fallback);
         }
-        Assertions.assertEquals("minecraft:stray", entities.downgrade("minecraft:frostbite"));
+        // 1.26.60 already had the frostbite, behind an experiment: sent as itself
+        Assertions.assertEquals("minecraft:frostbite", entities.downgrade("minecraft:frostbite"));
         Assertions.assertEquals("minecraft:pig", entities.downgrade("minecraft:pig"));
 
         final BiomeDowngrade biomes = tables.biomes();
-        Assertions.assertEquals(188, biomes.downgrade(196));
-        Assertions.assertFalse(biomes.isKnown("minecraft:ice_caves"));
+        Assertions.assertEquals(196, biomes.downgrade(196));
+        Assertions.assertTrue(biomes.isKnown("minecraft:ice_caves"));
         Assertions.assertTrue(biomes.isKnown("minecraft:plains"));
         for (var entry : legacyData.biomeIds().object2IntEntrySet()) {
             Assertions.assertEquals(entry.getIntValue(), biomes.downgrade(nativeData.biomeIds().getInt(entry.getKey())), entry.getKey());

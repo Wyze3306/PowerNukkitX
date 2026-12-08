@@ -25,33 +25,27 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Translates items between the server's item palette and the 1.26.50 one.
+ * Translates items between the server's item palette and the 1.26.60 one.
  * <p>
- * 1.26.60 inserted items in the middle of the palette, which moved 82 runtime ids, and the moved
- * ranges overlap: 1.26.60 id 882 is a breeze rod while 1.26.50 id 882 is an apple. A raw id must
+ * 1.26.70 inserted items in the middle of the palette, which moved 82 runtime ids, and the moved
+ * ranges overlap: 1.26.70 id 882 is a breeze rod while 1.26.60 id 882 is an apple. A raw id must
  * therefore be translated exactly once, by the one place that writes it, see
  * {@link #downgradeId(int)}. Items carried as {@link ItemData} or {@link ItemDefinition} are
  * translated by identifier instead, which may safely happen more than once.
  * <p>
- * The items 1.26.50 does not have are shown as the closest one it has, see {@link #FALLBACKS}, and
+ * The items 1.26.60 does not have are shown as the closest one it has, see {@link #FALLBACKS}, and
  * potion and arrow variants it does not have as the plain variant. Custom items have the same id
  * in both versions. Immutable and safe to share between threads.
  */
 @ApiStatus.Internal
 public final class ItemDowngrade {
     /**
-     * Items 1.26.60 added, with the 1.26.50 item they are shown as.
+     * Items 1.26.70 added, with the 1.26.60 item they are shown as.
      */
-    static final Map<String, String> FALLBACKS = Map.of(
-        "minecraft:frostbite_spawn_egg", "minecraft:stray_spawn_egg",
-        "minecraft:ice_ball", "minecraft:snowball",
-        "minecraft:ice_crystal", "minecraft:amethyst_cluster",
-        "minecraft:icicle", "minecraft:pointed_dripstone",
-        "minecraft:disc_press", "minecraft:stonecutter_block"
-    );
+    static final Map<String, String> FALLBACKS = fallbacks();
     /**
-     * The highest aux value 1.26.50 knows for items whose variants 1.26.60 extended; higher ones
-     * are sent as variant 0. 1.26.60 added the freezing potion (47, 48) and its arrows (48, 49).
+     * The highest aux value 1.26.60 knows for items whose variants 1.26.70 extended; higher ones
+     * are sent as variant 0. 1.26.70 added the freezing potion (47, 48) and its arrows (48, 49).
      */
     private static final Map<String, Integer> MAX_AUX = Map.of(
         "minecraft:potion", 46,
@@ -107,8 +101,8 @@ public final class ItemDowngrade {
     }
 
     /**
-     * @return the identifier 1.26.50 shows {@code identifier} as: itself when 1.26.50 has it or it
-     * is a custom item, a {@linkplain #FALLBACKS fallback} for an item 1.26.60 added, otherwise
+     * @return the identifier 1.26.60 shows {@code identifier} as: itself when 1.26.60 has it or it
+     * is a custom item, a {@linkplain #FALLBACKS fallback} for an item 1.26.70 added, otherwise
      * {@code null}
      */
     public @Nullable String sentAs(@NotNull String identifier) {
@@ -123,7 +117,7 @@ public final class ItemDowngrade {
     }
 
     /**
-     * @return whether a 1.26.50 client knows the item {@code identifier} with aux value {@code aux}
+     * @return whether a 1.26.60 client knows the item {@code identifier} with aux value {@code aux}
      * as it is, without a fallback; custom items always are
      */
     public boolean isRepresentable(@NotNull String identifier, int aux) {
@@ -134,7 +128,7 @@ public final class ItemDowngrade {
     }
 
     /**
-     * @return the runtime id a 1.26.50 client knows the server's item {@code nativeId} as; {@code 0}
+     * @return the runtime id a 1.26.60 client knows the server's item {@code nativeId} as; {@code 0}
      * (air) for an item it has nothing for, and the id itself for ids no palette lists, such as
      * custom items
      */
@@ -143,7 +137,7 @@ public final class ItemDowngrade {
     }
 
     /**
-     * Resolves an item runtime id a 1.26.50 client sent. An id of the 1.26.50 palette becomes the
+     * Resolves an item runtime id a 1.26.60 client sent. An id of the 1.26.60 palette becomes the
      * server's id for the same item. An id that only the server's palette has cannot come from such
      * a client and becomes {@code 0} (air), so it never names another item than the client meant.
      *
@@ -157,8 +151,8 @@ public final class ItemDowngrade {
     }
 
     /**
-     * @return the 1.26.50 runtime id of the server's item {@code nativeId} with aux value
-     * {@code aux}, or {@link Integer#MIN_VALUE} when 1.26.50 does not know that item or variant as
+     * @return the 1.26.60 runtime id of the server's item {@code nativeId} with aux value
+     * {@code aux}, or {@link Integer#MIN_VALUE} when 1.26.60 does not know that item or variant as
      * it is; custom items keep their id
      */
     public int representableId(int nativeId, int aux) {
@@ -185,7 +179,7 @@ public final class ItemDowngrade {
     }
 
     /**
-     * Resolves an item packed as {@code runtimeId << 16 | aux} that a 1.26.50 client sent, see
+     * Resolves an item packed as {@code runtimeId << 16 | aux} that a 1.26.60 client sent, see
      * {@link #upgradeId(int)}.
      */
     public int upgradePacked(int packed) {
@@ -193,7 +187,7 @@ public final class ItemDowngrade {
     }
 
     /**
-     * @return {@code aux} when 1.26.50 knows that variant of the item it shows {@code sentAs} as,
+     * @return {@code aux} when 1.26.60 knows that variant of the item it shows {@code sentAs} as,
      * otherwise {@code 0}
      */
     public int downgradeAux(@NotNull String sentAs, int aux) {
@@ -201,7 +195,7 @@ public final class ItemDowngrade {
     }
 
     /**
-     * Translates an item definition by identifier. Returns {@code definition} itself when 1.26.50
+     * Translates an item definition by identifier. Returns {@code definition} itself when 1.26.60
      * knows it under the same id, and {@link ItemDefinition#AIR} for an item it has nothing for.
      */
     public @NotNull ItemDefinition downgrade(@NotNull ItemDefinition definition) {
@@ -217,7 +211,7 @@ public final class ItemDowngrade {
     }
 
     /**
-     * Translates an item by identifier: its definition, an aux value 1.26.50 does not know and the
+     * Translates an item by identifier: its definition, an aux value 1.26.60 does not know and the
      * block it places. Returns {@code item} itself when nothing changes, so it is cheap for the
      * common case and may be applied more than once.
      */
@@ -242,8 +236,8 @@ public final class ItemDowngrade {
     }
 
     /**
-     * Builds the item palette a 1.26.50 client is sent from the server's: the items it knows, with
-     * their 1.26.50 ids, plus every custom item. Items 1.26.50 does not have are left out.
+     * Builds the item palette a 1.26.60 client is sent from the server's: the items it knows, with
+     * their 1.26.60 ids, plus every custom item. Items 1.26.60 does not have are left out.
      *
      * @param definitions the server's item palette
      * @return a new list
@@ -264,8 +258,8 @@ public final class ItemDowngrade {
     }
 
     /**
-     * 1.26.60 lists many vanilla items in its item components with no components at all, which the
-     * server sends as an empty {@code components} compound. 1.26.50 did not list them, so they are
+     * 1.26.70 lists many vanilla items in its item components with no components at all, which the
+     * server sends as an empty {@code components} compound. 1.26.60 did not list them, so they are
      * sent the way the server sends any item without components there: as an empty compound.
      */
     private static @Nullable NbtMap legacyComponents(@Nullable NbtMap components) {
@@ -274,5 +268,16 @@ public final class ItemDowngrade {
             return NbtMap.EMPTY;
         }
         return components;
+    }
+
+    /**
+     * Block items go where their block goes, see {@link BlockDowngrade#RENAMED}.
+     */
+    private static Map<String, String> fallbacks() {
+        final Map<String, String> fallbacks = new HashMap<>(BlockDowngrade.RENAMED);
+        fallbacks.put("minecraft:frostbite_spawn_egg", "minecraft:stray_spawn_egg");
+        fallbacks.put("minecraft:ice_ball", "minecraft:snowball");
+        fallbacks.put("minecraft:music_disc_flurry", "minecraft:music_disc_cat");
+        return Map.copyOf(fallbacks);
     }
 }
