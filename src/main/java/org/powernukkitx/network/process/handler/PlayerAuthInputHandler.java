@@ -10,6 +10,7 @@ import org.powernukkitx.entity.EntityPhysical;
 import org.powernukkitx.entity.item.EntityBoat;
 import org.powernukkitx.event.player.*;
 import org.powernukkitx.item.Item;
+import org.powernukkitx.event.vehicle.VehicleMoveEvent;
 import org.powernukkitx.level.Location;
 import org.powernukkitx.block.Block;
 import org.powernukkitx.block.BlockID;
@@ -37,6 +38,11 @@ import java.util.List;
  */
 @Slf4j
 public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPacket> {
+    /**
+     * The farthest a vehicle may move in one input, in blocks: a boat on blue ice covers about 4,
+     * the same limit as {@link MoveActorAbsoluteHandler} for boats.
+     */
+    private static final double MAX_VEHICLE_STEP = 10;
 
     @Override
     public void handle(PlayerAuthInputPacket packet, PlayerSessionHolder holder, Server server) {
@@ -102,7 +108,12 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
         if (packet.getInputData().contains(PlayerAuthInputData.MISSED_SWING)) {
             player.getLevel().addLevelSoundEvent(player, SoundEvent.ATTACK_NO_DAMAGE, -1, "minecraft:player", false, false);
         }
-        if (packet.getInputData().contains(PlayerAuthInputData.START_SWIMMING)) {
+        // Where the client says it is, which may be a tick ahead of the server
+        final Vector3 reportedPosition = Vector3.fromNetwork(packet.getPosition()).subtract(0, player.getBaseOffset(), 0);
+        if (packet.getInputData().contains(PlayerAuthInputData.START_SWIMMING) && !player.canStartSwimming(reportedPosition)) {
+            // Swimming shrinks the player and lifts movement checks: never without water around
+            player.sendData(player);
+        } else if (packet.getInputData().contains(PlayerAuthInputData.START_SWIMMING)) {
             var playerSwimmingEvent = new PlayerToggleSwimEvent(player, true);
             player.getServer().getPluginManager().callEvent(playerSwimmingEvent);
             if (playerSwimmingEvent.isCancelled()) {
@@ -121,7 +132,9 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
             }
         }
 
-        if (packet.getInputData().contains(PlayerAuthInputData.START_CRAWLING)) {
+        if (packet.getInputData().contains(PlayerAuthInputData.START_CRAWLING) && !player.canStartCrawling(reportedPosition)) {
+            player.sendData(player);
+        } else if (packet.getInputData().contains(PlayerAuthInputData.START_CRAWLING)) {
             var playerToggleCrawlEvent = new PlayerToggleCrawlEvent(player, true);
             player.getServer().getPluginManager().callEvent(playerToggleCrawlEvent);
             if (playerToggleCrawlEvent.isCancelled()) {
@@ -140,7 +153,9 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
             }
         }
 
-        if (packet.getInputData().contains(PlayerAuthInputData.START_GLIDING)) {
+        if (packet.getInputData().contains(PlayerAuthInputData.START_GLIDING) && !player.canStartGliding()) {
+            player.sendData(player);
+        } else if (packet.getInputData().contains(PlayerAuthInputData.START_GLIDING)) {
             var playerToggleGlideEvent = new PlayerToggleGlideEvent(player, true);
             player.getServer().getPluginManager().callEvent(playerToggleGlideEvent);
             if (playerToggleGlideEvent.isCancelled()) {
@@ -162,16 +177,21 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
             if (!player.getAllowFlight()) {
                 PlayerHackDetectedEvent detectedEvent = new PlayerHackDetectedEvent(player, PlayerHackDetectedEvent.HackType.FLIGHT);
                 Server.getInstance().getPluginManager().callEvent(detectedEvent);
-                if (detectedEvent.isKick())
+                if (detectedEvent.isKick()) {
                     player.kick(PlayerKickEvent.Reason.FLYING_DISABLED, "Flying is not enabled on this server");
-                return;
-            }
-            PlayerToggleFlightEvent playerToggleFlightEvent = new PlayerToggleFlightEvent(player, true);
-            player.getServer().getPluginManager().callEvent(playerToggleFlightEvent);
-            if (playerToggleFlightEvent.isCancelled()) {
+                    return;
+                }
+                // The movement of this input still goes through the usual handling: skipping it
+                // let a client that asks to fly with every input move without ever being checked
                 player.getAdventureSettings().update();
             } else {
-                player.getAdventureSettings().set(AdventureSettings.Type.FLYING, playerToggleFlightEvent.isFlying());
+                PlayerToggleFlightEvent playerToggleFlightEvent = new PlayerToggleFlightEvent(player, true);
+                player.getServer().getPluginManager().callEvent(playerToggleFlightEvent);
+                if (playerToggleFlightEvent.isCancelled()) {
+                    player.getAdventureSettings().update();
+                } else {
+                    player.getAdventureSettings().set(AdventureSettings.Type.FLYING, playerToggleFlightEvent.isFlying());
+                }
             }
         }
         if (packet.getInputData().contains(PlayerAuthInputData.STOP_FLYING)) {
@@ -327,6 +347,8 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
         Long clientPredictedVehicle = pk.getClientPredictedVehicle();
         if (clientPredictedVehicle == null || clientPredictedVehicle == 0L) return;
         if (clientPredictedVehicle.longValue() != vehicle.getId()) return;
+        // Only the rider who steers moves the vehicle; any passenger could move it anywhere before
+        if (!vehicle.isControlling(player)) return;
 
         Vector3f pos = Vector3f.fromNetwork(pk.getPosition());
 
@@ -369,8 +391,22 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
         if (vehicleYaw < 0) vehicleYaw += 360;
         if (vehiclePitch < 0) vehiclePitch += 360;
 
+        if (vehiclePosition.distanceSquared(vehicle) > MAX_VEHICLE_STEP * MAX_VEHICLE_STEP) {
+            // Farther than any vehicle goes in one input: put the client back where the server has it
+            vehicle.addMovement(vehicle.x, vehicle.y, vehicle.z, vehicle.yaw, vehicle.pitch, vehicle.yaw);
+            return;
+        }
+
         if (vehiclePosition.distanceSquared(vehicle) > 0.0001d) {
+            final boolean fireMoveEvent = !VehicleMoveEvent.getHandlers().isEmpty();
+            final Location from = fireMoveEvent ? vehicle.getLocation() : null;
             vehicle.setPosition(vehiclePosition);
+            if (fireMoveEvent) {
+                final Location to = vehicle.getLocation();
+                if (!from.equals(to)) {
+                    player.getServer().getPluginManager().callEvent(new VehicleMoveEvent(player, from, to));
+                }
+            }
         }
 
         vehicle.setRotation(vehicleYaw, vehiclePitch);

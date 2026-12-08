@@ -65,6 +65,8 @@ import org.powernukkitx.AdventureSettings.Type;
 import org.powernukkitx.api.UnintendedClientBehaviour;
 import org.powernukkitx.api.UsedByReflection;
 import org.powernukkitx.block.Block;
+import org.powernukkitx.block.BlockBubbleColumn;
+import org.powernukkitx.block.BlockFlowingWater;
 import org.powernukkitx.block.BlockAir;
 import org.powernukkitx.block.BlockBed;
 import org.powernukkitx.block.BlockEndPortal;
@@ -243,6 +245,11 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
     private static final double CREATIVE_BLOCK_REACH = 13;
     private static final double SURVIVAL_BLOCK_REACH = 7;
     private static final long POST_TELEPORT_GRACE_MS = 1000L;
+    /**
+     * How long a swimming or crawling pose may outlast what allows it, for the client to stop it
+     * itself: a jump out of the water, a ceiling left behind.
+     */
+    private static final int STRAY_POSE_GRACE_TICKS = 10;
     /**
      * How close to the destination a client has to report itself for a cross level teleport to
      * count as applied. Generous enough to cover the ground it covers on its own between receiving
@@ -486,6 +493,8 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
      * in the void. See {@link #tickGroundHold()}.
      */
     private volatile Location groundHold;
+    /** Ticks spent swimming or crawling with nothing that allows it, see {@link #checkStrayPose()} */
+    private int strayPoseTicks;
     private long groundHoldDeadline;
     private volatile boolean groundHoldChunkSent;
     private volatile double groundHoldDrift;
@@ -1301,6 +1310,103 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
      * Offers a new movement task to the player, considering distance and rotation thresholds.
      * Also handles the special case where an erroneous position may be received right after teleportation.
      */
+    /**
+     * Whether the client may start swimming. The swimming pose shrinks the player to 0.6 blocks and
+     * exempts it from most movement checks, so it is only allowed with water around the player,
+     * here or where the client says it is, since it may be a tick ahead.
+     *
+     * @param clientPosition the position the client reported along with the request
+     */
+    public boolean canStartSwimming(Vector3 clientPosition) {
+        return hasWaterAround(this) || hasWaterAround(clientPosition);
+    }
+
+    /**
+     * Whether the client may start crawling: only under a ceiling too low to stand, here or where
+     * the client says it is.
+     */
+    public boolean canStartCrawling(Vector3 clientPosition) {
+        return !hasRoomToStand(this) || !hasRoomToStand(clientPosition);
+    }
+
+    /**
+     * Whether the client may start gliding: an elytra that is not broken, as the client itself
+     * requires.
+     */
+    public boolean canStartGliding() {
+        final HumanInventory inventory = this.getInventory();
+        if (inventory == null || this.riding != null) {
+            return false;
+        }
+        final Item chestplate = inventory.getChestplate();
+        return chestplate != null && chestplate.getId().equals(ItemID.ELYTRA)
+            && (chestplate.getDamage() < chestplate.getMaxDurability() - 1 || chestplate.isUnbreakable());
+    }
+
+    /**
+     * Ends a swimming or crawling pose that nothing allows anymore: no water around a swimmer, no
+     * low ceiling over a crawler. A client is free to keep sending neither STOP action, and the
+     * pose would otherwise stay for good.
+     */
+    void checkStrayPose() {
+        if (!this.isSwimming() && !this.isCrawling()) {
+            this.strayPoseTicks = 0;
+            return;
+        }
+        final boolean allowed = this.isSwimming() && hasWaterAround(this) || !hasRoomToStand(this);
+        if (allowed || this.riding != null) {
+            this.strayPoseTicks = 0;
+            return;
+        }
+        if (++this.strayPoseTicks <= STRAY_POSE_GRACE_TICKS) {
+            return;
+        }
+        this.strayPoseTicks = 0;
+        if (this.isSwimming()) {
+            super.setSwimming(false);
+        }
+        if (this.isCrawling()) {
+            this.setCrawling(false);
+        }
+        this.sendData(this);
+    }
+
+    /**
+     * Whether water, or a bubble column, is within half a block of the player's box at a position.
+     */
+    private boolean hasWaterAround(Vector3 pos) {
+        final double half = this.getWidth() / 2 + 0.5;
+        final int minX = NukkitMath.floorDouble(pos.x - half);
+        final int maxX = NukkitMath.floorDouble(pos.x + half);
+        final int minY = NukkitMath.floorDouble(pos.y - 0.5);
+        final int maxY = NukkitMath.floorDouble(pos.y + this.getHeight() + 0.5);
+        final int minZ = NukkitMath.floorDouble(pos.z - half);
+        final int maxZ = NukkitMath.floorDouble(pos.z + half);
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                for (int y = minY; y <= maxY; y++) {
+                    final Block block = this.level.getBlock(x, y, z);
+                    if (block instanceof BlockFlowingWater || block instanceof BlockBubbleColumn
+                        || block.getLevelBlockAtLayer(1) instanceof BlockFlowingWater) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a standing player would fit at a position, the test the client makes to leave the
+     * swimming or crawling pose.
+     */
+    private boolean hasRoomToStand(Vector3 pos) {
+        final double half = this.getWidth() / 2 - 0.01;
+        final AxisAlignedBB standing = new SimpleAxisAlignedBB(pos.x - half, pos.y + 0.01, pos.z - half,
+            pos.x + half, pos.y + this.getHeight() - 0.01, pos.z + half);
+        return !this.level.hasCollision(this, standing, false);
+    }
+
     public void offerMovementTask(Location newPosition) {
         double distance = newPosition.distance(this);
         boolean updatePosition = distance > movementDistanceThreshold;
@@ -3766,6 +3872,8 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
                         }
                     }
                 }
+
+                this.checkStrayPose();
             }
 
             if (!this.isSleeping()) {
