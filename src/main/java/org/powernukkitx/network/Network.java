@@ -358,12 +358,9 @@ public class Network implements NetworkInterface, SignalingService {
         }
 
         session.setCodec(NetworkConstants.CODEC);
-        session.setPacketHandler(new NetworkPacketHandler(this.server,
-            new PlayerSessionHolder(
-                session,
-                this.server.getSettings().networkSettings().rateLimitSettings()
-            )
-        ));
+        final PlayerSessionHolder holder = new PlayerSessionHolder(session, this.server.getSettings().networkSettings().rateLimitSettings());
+        session.setPacketHandler(new NetworkPacketHandler(this.server, holder));
+        holder.startLoginDeadline(this.server.getSettings().networkSettings().loginTimeoutSeconds());
         final Channel sessionChannel = session.getPeer().getChannel();
         this.sessionMap.put(address, session);
         sessionChannel.closeFuture().addListener(future -> {

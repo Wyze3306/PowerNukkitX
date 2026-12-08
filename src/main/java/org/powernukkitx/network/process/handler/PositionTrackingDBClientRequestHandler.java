@@ -22,6 +22,11 @@ public class PositionTrackingDBClientRequestHandler implements PacketHandler<Pos
     public void handle(PositionTrackingDBClientRequestPacket packet, PlayerSessionHolder holder, Server server) {
         PlayerHandle playerHandle = holder.getPlayerHandle();
         Player player = playerHandle.player;
+        // Each request opens a lodestone record on disk: a client flooding them, or sending ids no
+        // lodestone can have, makes the server read files for nothing
+        if (packet.getTrackingId() < 0 || !playerHandle.packetRateLimiter.tryWorldInteraction()) {
+            return;
+        }
         try {
             PositionTracking positionTracking = player.getServer().getPositionTrackingService().startTracking(player, packet.getTrackingId(), true);
             if (positionTracking != null) {

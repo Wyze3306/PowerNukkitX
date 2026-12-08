@@ -99,6 +99,36 @@ public class PlayerSessionHolder {
 
     private static final long WARN_TIME_INTERVAL_IN_MS = 2000L;
 
+    /**
+     * Whether the client has yet to send its login: a connection that stays silent here holds a
+     * session for nothing.
+     */
+    public boolean isAwaitingLogin() {
+        final SessionState current = this.state;
+        return current == SessionState.INITIAL
+            || current == SessionState.REQUESTED_NETWORK_SETTINGS
+            || current == SessionState.LOGIN;
+    }
+
+    /**
+     * Closes the session if it has not sent its login within the given time.
+     *
+     * @param timeoutSeconds the time allowed, 0 or less for no limit
+     */
+    public void startLoginDeadline(int timeoutSeconds) {
+        if (timeoutSeconds <= 0) {
+            return;
+        }
+        final io.netty.channel.Channel channel = this.session.getPeer().getChannel();
+        final io.netty.util.concurrent.ScheduledFuture<?> deadline = channel.eventLoop().schedule(() -> {
+            if (this.isAwaitingLogin() && this.session.isConnected()) {
+                log.debug("Closing {}: no login within {} seconds", this.session.getSocketAddress(), timeoutSeconds);
+                this.session.close("Login timed out");
+            }
+        }, timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS);
+        channel.closeFuture().addListener(future -> deadline.cancel(false));
+    }
+
     private final Object rateLimitLock = new Object();
     private boolean disconnected = false;
 

@@ -32,6 +32,8 @@ public class NetworkSettings extends OkaeriConfig {
     boolean checkLoginTime = false;
     @Comment("pnx.settings.network.multiversion")
     boolean multiVersion = true;
+    @Comment("pnx.settings.network.logintimeout")
+    int loginTimeoutSeconds = 30;
 
     @Comment("pnx.settings.network.nethernet")
     @CustomKey("nethernet")
