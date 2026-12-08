@@ -44,7 +44,7 @@ public class EntityCushion extends EntityVehicle {
 
         this.setHealthMax(1);
         this.setHealthCurrent(1);
-        this.setCollisionEnabled(false);
+        this.setDataFlag(ActorFlags.HAS_COLLISION, false);
     }
 
     @Override
@@ -197,5 +197,11 @@ public class EntityCushion extends EntityVehicle {
     @Override
     public Set<String> typeFamily() {
         return Set.of("cushion", "inanimate");
+    }
+
+    @Override
+    public boolean canCollide() {
+        // Sat on, never pushed around: beta switches its collision off the same way
+        return false;
     }
 }
