@@ -20,6 +20,8 @@ import org.powernukkitx.event.inventory.ItemStackRequestActionEvent;
 import org.powernukkitx.event.inventory.VirtualInventoryOpenFailEvent;
 import org.powernukkitx.inventory.request.NetworkMapping;
 import org.powernukkitx.item.Item;
+import org.powernukkitx.network.protocol.GameProtocol;
+import org.powernukkitx.scheduler.ServerScheduler;
 import org.powernukkitx.plugin.PluginManager;
 
 import java.util.ArrayList;
@@ -47,6 +49,7 @@ class VirtualInventoryTest {
         manager = new VirtualContainerManager(player);
         when(server.getPluginManager()).thenReturn(pluginManager);
         when(player.getServer()).thenReturn(server);
+        when(player.getGameProtocol()).thenReturn(GameProtocol.NATIVE);
         when(player.getVirtualContainerManager()).thenReturn(manager);
         when(player.getWindowId(any())).thenReturn(7);
         doAnswer(call -> {
@@ -111,6 +114,25 @@ class VirtualInventoryTest {
 
         verify(pluginManager).callEvent(argThat(event -> event instanceof VirtualInventoryOpenFailEvent fail
                 && fail.getInventory() == inventory && fail.getReason() == VirtualInventoryOpenFailReason.PLAYER_BUSY));
+        verify(player).removeWindow(inventory);
+    }
+
+    @Test
+    void olderClientIsRefusedWithoutAnyPacket() {
+        ServerScheduler scheduler = mock(ServerScheduler.class);
+        when(player.getServer().getScheduler()).thenReturn(scheduler);
+        when(player.getGameProtocol()).thenReturn(GameProtocol.V1_26_60);
+        doAnswer(call -> {
+            call.<Runnable>getArgument(0).run();
+            return null;
+        }).when(scheduler).scheduleTask(any(Runnable.class));
+
+        VirtualInventory inventory = new VirtualInventory(9, "menu");
+        inventory.open(player);
+
+        assertTrue(sent.isEmpty());
+        verify(pluginManager).callEvent(argThat(event -> event instanceof VirtualInventoryOpenFailEvent fail
+                && fail.getInventory() == inventory && fail.getReason() == VirtualInventoryOpenFailReason.UNSUPPORTED_CLIENT));
         verify(player).removeWindow(inventory);
     }
 
