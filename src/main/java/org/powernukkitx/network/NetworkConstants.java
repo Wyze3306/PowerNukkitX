@@ -1,6 +1,8 @@
 package org.powernukkitx.network;
 
 import org.cloudburstmc.protocol.bedrock.codec.v2259.Bedrock_v2259;
+import org.cloudburstmc.protocol.bedrock.packet.CommandRequestPacket;
+import org.powernukkitx.network.protocol.LenientCommandRequestSerializer;
 import org.powernukkitx.utils.SemVersion;
 import lombok.experimental.UtilityClass;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
@@ -12,7 +14,9 @@ import org.jetbrains.annotations.Nullable;
 @UtilityClass
 public class NetworkConstants {
 
-    public final BedrockCodec CODEC = Bedrock_v2259.CODEC;
+    public final BedrockCodec CODEC = Bedrock_v2259.CODEC.toBuilder()
+        .updateSerializer(CommandRequestPacket.class, LenientCommandRequestSerializer.INSTANCE)
+        .build();
 
     public final String DATA_FORMAT_VERSION = CODEC.getMinecraftVersion();
 

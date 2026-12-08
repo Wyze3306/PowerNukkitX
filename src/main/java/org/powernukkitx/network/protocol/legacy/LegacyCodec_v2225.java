@@ -7,6 +7,7 @@ import org.cloudburstmc.protocol.bedrock.packet.AddActorPacket;
 import org.cloudburstmc.protocol.bedrock.packet.AvailableActorIdentifiersPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BiomeDefinitionListPacket;
+import org.cloudburstmc.protocol.bedrock.packet.CommandRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CompletedUsingItemPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CraftingDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CreativeContentPacket;
@@ -20,6 +21,7 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockSyncedPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateSubChunkBlocksPacket;
 import org.jetbrains.annotations.ApiStatus;
+import org.powernukkitx.network.protocol.LenientCommandRequestSerializer;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
@@ -53,6 +55,7 @@ public final class LegacyCodec_v2225 extends Bedrock_v2225 {
         .minecraftVersion("1.26.60")
         .helper(() -> new LegacyCodecHelper_v2225(ACTOR_DATA, GAME_RULE_TYPES, ITEM_STACK_REQUEST_TYPES, CONTAINER_SLOT_TYPES,
             PLAYER_ABILITIES, TEXT_PROCESSING_ORIGINS, SOUND_EVENTS, PARTICLE_TYPES, ACTOR_FLAGS))
+        .updateSerializer(CommandRequestPacket.class, LenientCommandRequestSerializer.INSTANCE)
         .updateSerializer(LevelChunkPacket.class, LegacyChunkSerializers.LevelChunk.INSTANCE)
         .updateSerializer(SubChunkPacket.class, LegacyChunkSerializers.SubChunk.INSTANCE)
         .updateSerializer(UpdateBlockPacket.class, rewrite(UpdateBlockPacket.class, LegacyRewriters::updateBlock, null))

@@ -1,6 +1,8 @@
 package org.powernukkitx.network.protocol.legacy;
 
 import io.netty.buffer.ByteBuf;
+import org.cloudburstmc.protocol.bedrock.packet.CommandRequestPacket;
+import org.powernukkitx.network.protocol.LenientCommandRequestSerializer;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import org.cloudburstmc.math.vector.Vector3f;
@@ -90,8 +92,10 @@ class LegacyCodecTest {
 
     @Test
     void protocolsUseTheirCodecs() {
-        Assertions.assertSame(Bedrock_v2259.CODEC, NetworkConstants.CODEC);
-        Assertions.assertSame(NetworkConstants.CODEC, GameProtocol.NATIVE.codec(), "native sessions keep the library codec");
+        Assertions.assertEquals(Bedrock_v2259.CODEC.getProtocolVersion(), NetworkConstants.CODEC.getProtocolVersion());
+        Assertions.assertSame(NetworkConstants.CODEC, GameProtocol.NATIVE.codec());
+        Assertions.assertSame(LenientCommandRequestSerializer.INSTANCE, NetworkConstants.CODEC.getPacketDefinition(CommandRequestPacket.class).getSerializer());
+        Assertions.assertSame(LenientCommandRequestSerializer.INSTANCE, LegacyCodec_v2225.CODEC.getPacketDefinition(CommandRequestPacket.class).getSerializer());
         Assertions.assertSame(LegacyCodec_v2225.CODEC, GameProtocol.V1_26_60.codec());
         Assertions.assertEquals(2225, LegacyCodec_v2225.CODEC.getProtocolVersion());
         Assertions.assertEquals(GameProtocol.V1_26_60, GameProtocol.byProtocolVersion(2225));
