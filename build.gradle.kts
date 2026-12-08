@@ -279,6 +279,12 @@ tasks.named<ShadowJar>("shadowJar") {
     // Merge service files for better compatibility
     mergeServiceFiles()
 
+    // Our CameraInstructionPacket (src/main/java, old camera API kept for plugins) replaces bedrock-protocol's:
+    // the project's classes come first, the library's copy is dropped.
+    filesMatching("org/cloudburstmc/protocol/bedrock/packet/CameraInstructionPacket.class") {
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    }
+
     destinationDirectory.set(layout.buildDirectory)
     archiveFileName.set("${project.description}.jar")
 
