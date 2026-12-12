@@ -5,7 +5,7 @@ import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.MessageToMessageCodec;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockBatchWrapper;
-import org.cloudburstmc.protocol.bedrock.netty.codec.FrameIdCodec;
+import org.powernukkitx.network.proxy.ProxyLink;
 
 import java.util.List;
 
@@ -27,7 +27,12 @@ public final class NetherNetFrameCodec extends MessageToMessageCodec<ByteBuf, Be
         if (msg.getCompressed() == null) {
             throw new IllegalStateException("Bedrock batch was not compressed");
         }
-        out.add(msg.getCompressed().retainedSlice());
+        ProxyLink proxy = ProxyLink.get(ctx.channel());
+        if (proxy == null) {
+            out.add(msg.getCompressed().retainedSlice());
+        } else {
+            out.add(proxy.frameBatch(ctx, msg));
+        }
     }
 
     @Override

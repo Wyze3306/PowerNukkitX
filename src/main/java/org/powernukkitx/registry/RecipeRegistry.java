@@ -33,9 +33,7 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.cloudburstmc.protocol.bedrock.packet.CraftingDataPacket;
 
-import java.io.DataOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -438,10 +436,6 @@ public class RecipeRegistry implements IRegistry<String, Recipe, Recipe> {
         final byte[] data = new byte[craftingPacket.readableBytes()];
         craftingPacket.readBytes(data);
         PACKET = new Gson().fromJson(new String(data), CraftingDataPacket.class);
-    }
-
-    void writePktCache(DataOutputStream out) throws IOException {
-        out.write(new Gson().toJson(PACKET).getBytes(StandardCharsets.UTF_8));
     }
 
     @Override

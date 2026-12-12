@@ -6,6 +6,7 @@ import org.powernukkitx.entity.Entity;
 import org.powernukkitx.event.player.PlayerChunkRequestEvent;
 import org.powernukkitx.event.player.PlayerPreChunkRequestEvent;
 import org.powernukkitx.level.format.IChunk;
+import org.powernukkitx.network.proxy.ProxyLink;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongArrayPriorityQueue;
@@ -131,7 +132,7 @@ public final class PlayerChunkManager {
         pruneLoadingQueueOutOfRadius();
         pruneQueueOutOfRadius(chunkReadyToSend, true);
         updateChunkSendingQueue();
-        loadQueuedChunks(8, true);
+        loadQueuedChunks(8, true, false);
         sendChunk();
     }
 
@@ -148,7 +149,9 @@ public final class PlayerChunkManager {
             removeOutOfRadiusChunks();
             updateChunkSendingQueue();
         }
-        loadQueuedChunks(trySendChunkCountPerTick, false);
+        ProxyLink proxy = player.spawned ? null : ProxyLink.get(player.getSession().getPeer().getChannel());
+        boolean prioritizeLanding = proxy != null && proxy.prioritizeTransferTerrain(player);
+        loadQueuedChunks(trySendChunkCountPerTick, false, prioritizeLanding);
         sendChunk();
     }
 
@@ -265,7 +268,7 @@ public final class PlayerChunkManager {
         }
     }
 
-    private void loadQueuedChunks(int trySendChunkCountPerTick, boolean force) {
+    private void loadQueuedChunks(int trySendChunkCountPerTick, boolean force, boolean prioritizeLanding) {
         if (chunkSendQueue.isEmpty()) return;
         int triedSendChunkCount = 0;
         LongOpenHashSet enqueue = requeueScratch;
@@ -275,6 +278,11 @@ public final class PlayerChunkManager {
             long chunkHash = chunkSendQueue.dequeueLong();
             int chunkX = Level.getHashX(chunkHash);
             int chunkZ = Level.getHashZ(chunkHash);
+            if (prioritizeLanding && (Math.abs(chunkX - comparatorLoaderChunkX) > 1 || Math.abs(chunkZ - comparatorLoaderChunkZ) > 1)) {
+                // Every landing chunk ranks ahead of this entry in the distance comparator.
+                chunkSendQueue.enqueue(chunkHash);
+                break;
+            }
             if (!PlayerPreChunkRequestEvent.getHandlers().isEmpty()) {
                 PlayerPreChunkRequestEvent event = new PlayerPreChunkRequestEvent(player, chunkX, chunkZ, force);
                 Server.getInstance().getPluginManager().callEvent(event);

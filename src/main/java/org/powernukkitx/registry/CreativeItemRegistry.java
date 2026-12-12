@@ -13,6 +13,8 @@ import org.cloudburstmc.protocol.bedrock.data.payload.creative.CreativeGroupInfo
 import org.cloudburstmc.protocol.bedrock.data.payload.creative.CreativeItemCategory;
 import org.cloudburstmc.protocol.bedrock.data.payload.creative.CreativeItemEntryPayload;
 import org.cloudburstmc.protocol.bedrock.data.payload.creative.CreativeItemNetId;
+import org.cloudburstmc.protocol.bedrock.packet.CreativeContentPacket;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.powernukkitx.block.BlockState;
 import org.powernukkitx.item.Item;
@@ -372,6 +374,15 @@ public class CreativeItemRegistry implements ItemID, IRegistry<Integer, Item, It
         }
     }
 
+    /** Builds the creative packet with the groups and entries currently registered. */
+    @ApiStatus.Internal
+    public CreativeContentPacket createCreativeContentPacket() {
+        final CreativeContentPacket packet = new CreativeContentPacket();
+        packet.getGroups().addAll(this.getCreativeGroups());
+        packet.getEntries().addAll(this.getCreativeItemData());
+        return packet;
+    }
+
     public ObjectLinkedOpenHashSet<CreativeGroupInfoPayload> getCreativeGroups() {
         return GROUPS;
     }
@@ -658,7 +669,8 @@ public class CreativeItemRegistry implements ItemID, IRegistry<Integer, Item, It
             if (nbtLen > 0) in.readFully(nbt);
             boolean hasBlock = in.readBoolean();
 
-            Item item = Item.get(id, damage, 1, nbt);
+            Item item = Item.get(id, damage, 1, nbt, false);
+            item.setNbtBytes(nbt);
 
             if (hasBlock) {
                 int blockHash = in.readInt();

@@ -35,7 +35,6 @@ import java.util.Map;
  *   <li>{@link ItemRuntimeIdRegistry} – full state (maps + palette)</li>
  *   <li>{@link BlockStateRegistry}   – vanilla block colour map</li>
  *   <li>{@link CreativeItemRegistry} – groups, items, index constants</li>
- *   <li>{@link RecipeRegistry}       – encoded {@code CraftingDataPacket} buffer</li>
  *   <li>{@link BiomeRegistry}        – name map, string list, uncompressed definition NBT</li>
  * </ul>
  *
@@ -121,8 +120,7 @@ public final class RegistryCache {
 
     private boolean isComplete() {
         return itemRtIdBytes != null && blockColorBytes != null
-            && creativeBytes != null && recipePktBytes != null
-            && biomeBytes != null;
+            && creativeBytes != null && biomeBytes != null;
     }
 
     public void restoreItemRuntimeId(ItemRuntimeIdRegistry reg) {
@@ -151,7 +149,9 @@ public final class RegistryCache {
     }
 
     /**
-     * Returns the raw CraftingDataPacket bytes to pass to {@link RecipeRegistry#init(byte[])}.
+     * Returns the recipe packet JSON from an older cache, or {@code null} if absent.
+     * The server rebuilds the packet from the loaded recipes because JSON cannot
+     * restore the concrete ingredient descriptor types.
      */
     public byte[] getRecipePktBytes() {
         return recipePktBytes;
@@ -184,7 +184,6 @@ public final class RegistryCache {
             writeSection(out, SECTION_ITEM_RUNTIMEID, Registries.ITEM_RUNTIMEID::writeCache);
             writeSection(out, SECTION_BLOCK_STATE_COLORS, BlockStateRegistry::writeColorsToCache);
             writeSection(out, SECTION_CREATIVE, Registries.CREATIVE::writeCache);
-            writeSection(out, SECTION_RECIPE_PACKET, Registries.RECIPE::writePktCache);
             writeSection(out, SECTION_BIOME, Registries.BIOME::writeCache);
 
             out.flush();

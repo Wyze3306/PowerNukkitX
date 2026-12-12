@@ -61,10 +61,12 @@ public final class ItemDowngrade {
     private final Int2IntMap legacyToNative;
     private final Map<String, ItemDefinition> definitions;
     private final BlockDowngrade blocks;
+    private final Object2IntMap<String> representableAuxLimits;
 
     private ItemDowngrade(Object2IntMap<String> legacyIds, Set<String> nativeIdentifiers, Int2IntMap nativeToLegacy,
                           Int2ObjectMap<String> nativeNames, Int2IntMap legacyToNative,
-                          Map<String, ItemDefinition> definitions, BlockDowngrade blocks) {
+                          Map<String, ItemDefinition> definitions, BlockDowngrade blocks,
+                          Object2IntMap<String> representableAuxLimits) {
         this.legacyIds = legacyIds;
         this.nativeIdentifiers = nativeIdentifiers;
         this.nativeToLegacy = nativeToLegacy;
@@ -72,6 +74,7 @@ public final class ItemDowngrade {
         this.legacyToNative = legacyToNative;
         this.definitions = definitions;
         this.blocks = blocks;
+        this.representableAuxLimits = representableAuxLimits;
     }
 
     static @NotNull ItemDowngrade build(@NotNull LegacyGameData nativeData, @NotNull LegacyGameData legacyData,
@@ -88,16 +91,29 @@ public final class ItemDowngrade {
 
         final Int2IntOpenHashMap nativeToLegacy = new Int2IntOpenHashMap();
         final Int2ObjectOpenHashMap<String> nativeNames = new Int2ObjectOpenHashMap<>();
+        // Most items need no restriction. Store only missing vanilla items and changed variants.
+        final Object2IntOpenHashMap<String> auxLimits = new Object2IntOpenHashMap<>();
+        auxLimits.defaultReturnValue(Integer.MAX_VALUE);
         for (Object2IntMap.Entry<String> entry : nativeData.itemIds().object2IntEntrySet()) {
             nativeNames.put(entry.getIntValue(), entry.getKey());
-            final String sentAs = legacyIds.containsKey(entry.getKey()) ? entry.getKey() : FALLBACKS.get(entry.getKey());
+            final boolean known = legacyIds.containsKey(entry.getKey());
+            if (!known) {
+                auxLimits.put(entry.getKey(), Integer.MIN_VALUE);
+            }
+            final String sentAs = known ? entry.getKey() : FALLBACKS.get(entry.getKey());
             nativeToLegacy.put(entry.getIntValue(), sentAs != null && legacyIds.containsKey(sentAs) ? legacyIds.getInt(sentAs) : 0);
         }
+        for (Map.Entry<String, Integer> limit : MAX_AUX.entrySet()) {
+            if (legacyIds.containsKey(limit.getKey())) {
+                auxLimits.put(limit.getKey(), limit.getValue().intValue());
+            }
+        }
+        auxLimits.trim();
         nativeToLegacy.trim();
         nativeNames.trim();
         legacyToNative.trim();
         return new ItemDowngrade(legacyIds, Set.copyOf(nativeData.itemIds().keySet()), nativeToLegacy, nativeNames,
-            legacyToNative, Map.copyOf(definitions), blocks);
+            legacyToNative, Map.copyOf(definitions), blocks, auxLimits);
     }
 
     /**
@@ -121,10 +137,8 @@ public final class ItemDowngrade {
      * as it is, without a fallback; custom items always are
      */
     public boolean isRepresentable(@NotNull String identifier, int aux) {
-        if (this.legacyIds.containsKey(identifier)) {
-            return aux <= MAX_AUX.getOrDefault(identifier, Integer.MAX_VALUE);
-        }
-        return !this.nativeIdentifiers.contains(identifier);
+        final int limit = this.representableAuxLimits.getInt(identifier);
+        return limit != Integer.MIN_VALUE && aux <= limit;
     }
 
     /**
@@ -245,16 +259,27 @@ public final class ItemDowngrade {
     public @NotNull List<ItemDefinition> downgradePalette(@NotNull Collection<? extends ItemDefinition> definitions) {
         final List<ItemDefinition> legacy = new ObjectArrayList<>(definitions.size());
         for (ItemDefinition definition : definitions) {
-            final String identifier = definition.getIdentifier();
-            if (this.legacyIds.containsKey(identifier)) {
-                legacy.add(new SimpleItemDefinition(identifier, this.legacyIds.getInt(identifier),
-                    definition.getVersion() == null ? ItemVersion.LEGACY : definition.getVersion(),
-                    definition.isComponentBased(), legacyComponents(definition.getComponentData())));
-            } else if (!this.nativeIdentifiers.contains(identifier)) {
-                legacy.add(definition);
+            final ItemDefinition mapped = this.downgradePaletteDefinition(definition);
+            if (mapped != null) {
+                legacy.add(mapped);
             }
         }
         return legacy;
+    }
+
+    /**
+     * Maps a single definition to its 1.26.60 representation by identifier.
+     *
+     * @return the mapped definition, the original custom definition, or null for an item absent from 1.26.60
+     */
+    public @Nullable ItemDefinition downgradePaletteDefinition(@NotNull ItemDefinition definition) {
+        final String identifier = definition.getIdentifier();
+        if (this.legacyIds.containsKey(identifier)) {
+            return new SimpleItemDefinition(identifier, this.legacyIds.getInt(identifier),
+                definition.getVersion() == null ? ItemVersion.LEGACY : definition.getVersion(),
+                definition.isComponentBased(), legacyComponents(definition.getComponentData()));
+        }
+        return this.nativeIdentifiers.contains(identifier) ? null : definition;
     }
 
     /**

@@ -28,6 +28,7 @@ import org.powernukkitx.network.process.SessionState;
 import org.powernukkitx.network.process.auth.ClientChainData;
 import org.powernukkitx.network.process.auth.ClientSkinData;
 import org.powernukkitx.network.process.auth.PlayerNames;
+import org.powernukkitx.network.proxy.ProxyLink;
 import org.powernukkitx.utils.SkinUtils;
 
 import java.security.GeneralSecurityException;
@@ -44,7 +45,7 @@ import java.util.function.Consumer;
  * JWT. A session is pinned to one Netty event loop that also serves every other session on that
  * loop, so doing this inline stalls unrelated players whenever a batch of logins arrives.
  * <p>
- * The work therefore runs on the compute pool in two steps, with the checks that read server
+ * The work therefore runs off the event loop in two steps, with the checks that read server
  * state - the pre-login event, player count, whitelist and bans - on the event loop between them.
  * That ordering is deliberate: it matches the sequence used when this ran inline, so failures are
  * still reported in the same order, and a login the server is going to refuse anyway never pays
@@ -94,7 +95,13 @@ public class LoginHandler implements PacketHandler<LoginPacket> {
 
         holder.setState(SessionState.AUTHENTICATING);
 
-        offLoop(holder, server,
+        ProxyLink proxy = ProxyLink.get(holder.getSession().getPeer().getChannel());
+        if (proxy != null && proxy.resumeProfile() != null) {
+            // The authenticated proxy received this profile after the original Xbox and client JWT checks.
+            this.applyChain(new ChainOutcome(null, proxy.resumeProfile(), true), credentials, holder, server);
+            return;
+        }
+        offLoop(holder, server, null,
             () -> validateChain(credentials, server, xboxAuthRequired),
             outcome -> applyChain(outcome, credentials, holder, server));
     }
@@ -131,6 +138,11 @@ public class LoginHandler implements PacketHandler<LoginPacket> {
         final ChainValidationResult.IdentityClaims identityClaims = Objects.requireNonNull(
             chain.identityClaims(), "a chain outcome without a failure always carries identity claims");
 
+        ProxyLink proxy = ProxyLink.get(holder.getSession().getPeer().getChannel());
+        if (!chain.signed() && proxy != null) {
+            failLogin(holder, server, DisconnectFailReason.NOT_AUTHENTICATED, null);
+            return;
+        }
         final String refusal = transportIdentityRefusal(identityClaims, holder, server);
         if (refusal != null) {
             log.debug("Refusing a login from {}: {}", holder.getSession().getSocketAddress(), refusal);
@@ -168,8 +180,8 @@ public class LoginHandler implements PacketHandler<LoginPacket> {
             return;
         }
 
-        offLoop(holder, server,
-            () -> validateClient(credentials, identityClaims),
+        offLoop(holder, server, proxy,
+            () -> validateClient(credentials, proxy == null ? identityClaims.parsedIdentityPublicKey() : proxy.clientKey()),
             client -> completeLogin(client, identityClaims, chain.signed(), holder, server));
     }
 
@@ -189,6 +201,19 @@ public class LoginHandler implements PacketHandler<LoginPacket> {
     private @Nullable String transportIdentityRefusal(ChainValidationResult.IdentityClaims identityClaims,
                                                       PlayerSessionHolder holder, Server server) {
         final Channel channel = holder.getSession().getPeer().getChannel();
+        final ProxyLink proxy = ProxyLink.get(channel);
+        if (proxy != null) {
+            if (proxy.resumeProfile() != null) {
+                return null;
+            }
+            try {
+                String xuid = identityClaims.extraData == null ? null : identityClaims.extraData.xuid;
+                return proxy.matches(xuid, identityClaims.parsedIdentityPublicKey().getEncoded())
+                    ? null : "the login identity differs from the proxy admission";
+            } catch (GeneralSecurityException e) {
+                return "the login chain carries no usable identity key";
+            }
+        }
         final var authProvider = server.getProxyAuthProvider();
         final boolean strict = server.getSettings().baseSettings().xboxAuth()
             && (authProvider == null || !authProvider.isUnsignedLoginAllowed());
@@ -210,8 +235,8 @@ public class LoginHandler implements PacketHandler<LoginPacket> {
      * Verifies the client JWT. Second off-loop step, reached only once the server has accepted the
      * identity.
      */
-    private ClientOutcome validateClient(Credentials credentials, ChainValidationResult.IdentityClaims identityClaims) throws Exception {
-        final ClientJwtValidationResult clientJwt = this.validateClientJwt(credentials.clientJwt(), identityClaims.parsedIdentityPublicKey());
+    private ClientOutcome validateClient(Credentials credentials, PublicKey identityKey) {
+        final ClientJwtValidationResult clientJwt = this.validateClientJwt(credentials.clientJwt(), identityKey);
         if (!clientJwt.isValid()) {
             return new ClientOutcome(null, null);
         }
@@ -235,6 +260,11 @@ public class LoginHandler implements PacketHandler<LoginPacket> {
         }
 
         holder.setPlayerInfo(new Player.PlayerInfo(identityClaims, clientChainData, client.skin(), signed));
+        Channel channel = holder.getSession().getPeer().getChannel();
+        ProxyLink proxy = ProxyLink.get(channel);
+        if (proxy != null) {
+            proxy.sendProfile(channel, identityClaims);
+        }
 
         holder.sendPlayStatus(PlayStatus.LOGIN_SUCCESS);
         holder.setState(SessionState.RESOURCE_PACK);
@@ -242,14 +272,18 @@ public class LoginHandler implements PacketHandler<LoginPacket> {
     }
 
     /**
-     * Runs {@code work} on the compute pool and hands its result to {@code then} back on the
-     * session's event loop, so everything touching session or server state stays on one thread.
+     * Runs {@code work} off-loop and hands its result to {@code then} back on the session's event
+     * loop, so everything touching session or server state stays on one thread.
      * A session that went away in the meantime is dropped, and a failing step disconnects rather
      * than leaving the login stuck in {@link SessionState#AUTHENTICATING}.
      */
-    private <T> void offLoop(PlayerSessionHolder holder, Server server, ThrowingSupplier<T> work, Consumer<T> then) {
+    private <T> void offLoop(PlayerSessionHolder holder, Server server, @Nullable ProxyLink proxy,
+                             ThrowingSupplier<T> work, Consumer<T> then) {
         final EventLoop eventLoop = holder.getSession().getPeer().getChannel().eventLoop();
-        server.getComputeThreadPool().execute(() -> {
+        Runnable validation = () -> {
+            if (!holder.getSession().isConnected()) {
+                return;
+            }
             final T result;
             try {
                 result = work.get();
@@ -267,7 +301,11 @@ public class LoginHandler implements PacketHandler<LoginPacket> {
                     then.accept(result);
                 }
             });
-        });
+        };
+        if (proxy != null && proxy.submitTransferValidation(validation)) {
+            return;
+        }
+        server.getComputeThreadPool().execute(validation);
     }
 
     /**

@@ -1,5 +1,6 @@
 package org.powernukkitx.network;
 
+import cn.powernukkitx.libdeflate.Libdeflate;
 import com.google.common.base.Strings;
 import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import io.netty.bootstrap.Bootstrap;
@@ -31,14 +32,17 @@ import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.netty.codec.batch.BedrockBatchEncoder;
 import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
 import org.jetbrains.annotations.Nullable;
+import org.jose4j.jwa.AlgorithmFactoryFactory;
 import org.powernukkitx.Player;
 import org.powernukkitx.Server;
 import org.powernukkitx.config.category.NetworkSettings;
 import org.powernukkitx.config.category.network.NetherNetSettings;
 import org.powernukkitx.event.server.ServerBotnetAttackEvent;
+import org.powernukkitx.level.Level;
 import org.powernukkitx.network.nethernet.GameOutcomeReporter;
 import org.powernukkitx.network.nethernet.NetherNetProvider;
 import org.powernukkitx.network.nethernet.NetherNetServerInitializer;
+import org.powernukkitx.network.proxy.ProxyLink;
 import org.powernukkitx.network.nethernet.SignalingHttps;
 import org.powernukkitx.network.nethernet.SignalingService;
 import org.powernukkitx.network.nethernet.ServerIdentityProvider;
@@ -46,6 +50,8 @@ import org.powernukkitx.network.process.BadPacketHandler;
 import org.powernukkitx.network.process.NetworkPacketHandler;
 import org.powernukkitx.network.process.NetworkState;
 import org.powernukkitx.network.process.PlayerSessionHolder;
+import org.powernukkitx.network.process.ProxyLoginWarmup;
+import org.powernukkitx.network.protocol.legacy.LegacyTables;
 import org.powernukkitx.network.query.codec.QueryPacketCodec;
 import org.powernukkitx.network.query.handler.QueryPacketHandler;
 import org.powernukkitx.network.security.AddressBlockList;
@@ -60,6 +66,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.HexFormat;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -151,6 +158,35 @@ public class Network implements NetworkInterface, SignalingService {
 
         final NetherNetSettings settings = net.netherNetSettings();
 
+        String proxyPort = System.getenv("LINESIA_PROXY_BACKEND_PORT");
+        this.sessionInitializer = this.netherNetInitializer(null);
+        if (proxyPort != null && !proxyPort.isBlank()) {
+            int port = Integer.parseInt(proxyPort);
+            String secret = System.getenv("LINESIA_PROXY_SECRET");
+            if (port < 1 || port > 65535 || secret == null || secret.length() != 64) {
+                throw new IllegalArgumentException("The proxy backend requires a valid port and a 32-byte hex secret");
+            }
+            if (!server.getSettings().baseSettings().xboxAuth()) {
+                throw new IllegalArgumentException("The proxy backend requires Xbox authentication");
+            }
+            // Defer listener registration until the login providers and version tables are ready.
+            AlgorithmFactoryFactory.getInstance();
+            if (net.multiVersion()) {
+                LegacyTables.get();
+            }
+            if (!net.snappy() && Libdeflate.isAvailable()) {
+                ProxyLoginWarmup.prepare(net.multiVersion());
+            }
+            server.getScheduler().scheduleTask(InternalPlugin.INSTANCE,
+                () -> this.prepareProxySpawn(server.getDefaultLevel()));
+            this.channel = ProxyLink.bind(this.eventLoopGroup, this.sessionInitializer, port, HexFormat.of().parseHex(secret));
+            this.queryChannel = this.bindQuery(new InetSocketAddress("127.0.0.1", port));
+            this.signaling = null;
+            this.provider = null;
+            log.info("Linesia proxy backend listening on 127.0.0.1:{}", port);
+            return;
+        }
+
         this.initNative(settings);
 
         final NetherNetSettings.SignalingMode mode = settings.resolvedSignalingMode();
@@ -162,8 +198,6 @@ public class Network implements NetworkInterface, SignalingService {
             log.debug("Query holds udp/{}, so NetherNet media falls back to an ephemeral port per peer. "
                 + "Set network-settings.nethernet.udpPort to give it a fixed one", bindAddress.getPort());
         }
-
-        this.sessionInitializer = this.netherNetInitializer(null);
 
         if (mode.binds()) {
             this.signaling = this.buildSignaling(settings, bindAddress, icePort, iceOnListenerPort, mode.builtin());
@@ -217,6 +251,27 @@ public class Network implements NetworkInterface, SignalingService {
             : null;
 
         this.queryChannel = this.bindQuery(bindAddress);
+    }
+
+    private void prepareProxySpawn(Level level) {
+        var spawn = level.getSpawnLocation();
+        int chunkX = spawn.getChunkX();
+        int chunkZ = spawn.getChunkZ();
+        // A randomized first spawn can cross into a neighboring chunk.
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                int x = chunkX + dx;
+                int z = chunkZ + dz;
+                level.getChunkAsync(x, z, true).thenAccept(chunk -> {
+                    if (chunk != null && !chunk.getChunkState().canSend() && !level.isChunkGenerating(x, z)) {
+                        level.generateChunk(x, z, true);
+                    }
+                }).exceptionally(error -> {
+                    log.warn("Unable to prepare proxy spawn chunk {}, {}", x, z, error);
+                    return null;
+                });
+            }
+        }
     }
 
     /**
@@ -341,17 +396,20 @@ public class Network implements NetworkInterface, SignalingService {
     }
 
     private void initSession(BedrockServerSession session) {
-        session.getPeer().getChannel().pipeline().addAfter(
+        final Channel sessionChannel = session.getPeer().getChannel();
+        sessionChannel.pipeline().addAfter(
             BedrockPacketCodec.NAME,
             "badPacketHandler",
             new BadPacketHandler(session)
         );
-        session.getPeer().getChannel().pipeline().addFirst(OutboundBacklogGuard.NAME, new OutboundBacklogGuard());
-        if (session.getPeer().getChannel().pipeline().get(BedrockBatchEncoder.NAME) != null) {
-            session.getPeer().getChannel().pipeline().replace(
+        sessionChannel.pipeline().addFirst(OutboundBacklogGuard.NAME, new OutboundBacklogGuard());
+        if (sessionChannel.pipeline().get(BedrockBatchEncoder.NAME) != null) {
+            sessionChannel.pipeline().replace(
                 BedrockBatchEncoder.NAME,
                 BedrockBatchEncoder.NAME,
-                new FlatBatchEncoder()
+                ProxyLink.get(sessionChannel) == null
+                    ? new FlatBatchEncoder() : new FlatBatchEncoder(ProxyLink.MAX_BATCH_PACKETS,
+                        ProxyLink.MAX_UNCOMPRESSED_BATCH_BYTES)
             );
         }
 
@@ -368,7 +426,6 @@ public class Network implements NetworkInterface, SignalingService {
         final PlayerSessionHolder holder = new PlayerSessionHolder(session, this.server.getSettings().networkSettings().rateLimitSettings());
         session.setPacketHandler(new NetworkPacketHandler(this.server, holder));
         holder.startLoginDeadline(this.server.getSettings().networkSettings().loginTimeoutSeconds());
-        final Channel sessionChannel = session.getPeer().getChannel();
         this.sessionMap.put(address, session);
         sessionChannel.closeFuture().addListener(future -> {
             if (!this.sessionMap.remove(address, session)) {

@@ -24,6 +24,7 @@ import org.iq80.leveldb.CompressionType;
 import org.iq80.leveldb.DB;
 import org.iq80.leveldb.DBIterator;
 import org.iq80.leveldb.Options;
+import org.iq80.leveldb.WriteOptions;
 import org.iq80.leveldb.impl.Iq80DBFactory;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
@@ -299,6 +300,7 @@ public class Server {
     private final ServerSettings settings;
     private Watchdog watchdog;
     private DB playerDataDB;
+    private final PlayerDataWrites playerDataWrites = new PlayerDataWrites();
     private ProxyAuthProvider proxyAuthProvider;
     private FreezableArrayManager freezableArrayManager;
 
@@ -556,11 +558,7 @@ public class Server {
                                     computeThreadPool)
                     : CompletableFuture.runAsync(Registries.CREATIVE::initDisabled, computeThreadPool);
             CompletableFuture<Void> recipeF = recipesEnabled
-                    ? creativeF.thenRunAsync(
-                            registryCache != null
-                                    ? () -> Registries.RECIPE.init(registryCache.getRecipePktBytes())
-                                    : Registries.RECIPE::init,
-                            computeThreadPool)
+                    ? creativeF.thenRunAsync(Registries.RECIPE::init, computeThreadPool)
                     : CompletableFuture.runAsync(Registries.RECIPE::initDisabled, computeThreadPool);
 
             CompletableFuture.allOf(potionF, entityF, blockEntityF, itemRtIdF, biomeF,
@@ -2229,27 +2227,37 @@ public class Server {
     public void saveOfflinePlayerData(String nameOrUUid, CompoundTag tag, boolean async) {
         UUID uuid = lookupName(nameOrUUid).orElse(UUID.fromString(nameOrUUid));
         if (this.getSettings().playerSettings().savePlayerData()) {
-            this.getScheduler().scheduleTask(InternalPlugin.INSTANCE, new Task() {
-                final AtomicBoolean hasRun = new AtomicBoolean(false);
-
-                @Override
-                public void onRun(int currentTick) {
-                    this.onCancel();
-                }
-
-                // doing it like this ensures that the player data will be saved in a server
-                // shutdown
-                @Override
-                public void onCancel() {
-                    if (!hasRun.getAndSet(true)) {
-                        saveOfflinePlayerDataInternal(tag, uuid);
+            PlayerDataWrites.Write write = this.playerDataWrites.submit(uuid, () -> {
+                CompoundTag snapshot = tag.copy();
+                return () -> this.saveOfflinePlayerDataInternal(snapshot, uuid, false);
+            });
+            try {
+                this.getScheduler().scheduleTask(InternalPlugin.INSTANCE, new Task() {
+                    @Override
+                    public void onRun(int currentTick) {
+                        write.run();
                     }
-                }
-            }, async);
+
+                    @Override
+                    public void onCancel() {
+                        write.run();
+                    }
+                }, async);
+            } catch (RuntimeException error) {
+                write.discard();
+                throw error;
+            }
         }
     }
 
-    private void saveOfflinePlayerDataInternal(CompoundTag tag, UUID uuid) {
+    void saveTransferredPlayerData(UUID uuid, CompoundTag tag) {
+        if (!this.getSettings().playerSettings().savePlayerData()) {
+            throw new IllegalStateException("Player data saving is disabled");
+        }
+        this.playerDataWrites.commit(uuid, () -> this.saveOfflinePlayerDataInternal(tag, uuid, true));
+    }
+
+    private void saveOfflinePlayerDataInternal(CompoundTag tag, UUID uuid, boolean durable) {
         try {
             cleanupOfflinePlayerData(tag);
             try (final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
@@ -2260,7 +2268,11 @@ public class Server {
                 ByteBuffer buffer = ByteBuffer.wrap(new byte[16]);
                 buffer.putLong(uuid.getMostSignificantBits());
                 buffer.putLong(uuid.getLeastSignificantBits());
-                playerDataDB.put(buffer.array(), bytes);
+                if (durable) {
+                    playerDataDB.put(buffer.array(), bytes, new WriteOptions().sync(true));
+                } else {
+                    playerDataDB.put(buffer.array(), bytes);
+                }
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);

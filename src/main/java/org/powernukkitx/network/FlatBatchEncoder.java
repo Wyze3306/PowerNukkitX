@@ -6,10 +6,14 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockBatchWrapper;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
+import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
+import org.cloudburstmc.protocol.bedrock.data.payload.list.PlayerListEntry;
 import org.cloudburstmc.protocol.common.util.VarInts;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.util.ArrayDeque;
+import java.util.List;
 import java.util.Queue;
 
 /**
@@ -26,7 +30,18 @@ public final class FlatBatchEncoder extends ChannelOutboundHandlerAdapter {
     private static final int MAX_VARINT_BYTES = 5;
 
     private final Queue<BedrockPacketWrapper> messages = new ArrayDeque<>();
+    private final int packetLimit;
+    private final int byteLimit;
     private int pendingBytes;
+
+    public FlatBatchEncoder() {
+        this(Integer.MAX_VALUE, Integer.MAX_VALUE);
+    }
+
+    FlatBatchEncoder(int packetLimit, int byteLimit) {
+        this.packetLimit = packetLimit;
+        this.byteLimit = byteLimit;
+    }
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
@@ -35,18 +50,77 @@ public final class FlatBatchEncoder extends ChannelOutboundHandlerAdapter {
             return;
         }
         final ByteBuf packet = wrapper.getPacketBuffer();
-        this.messages.add(wrapper);
-        this.pendingBytes += MAX_VARINT_BYTES + (packet != null ? packet.readableBytes() : 0);
+        final int framedBytes = MAX_VARINT_BYTES + (packet != null ? packet.readableBytes() : 0);
+        if (framedBytes > this.byteLimit && wrapper.getPacket() instanceof PlayerListPacket list
+            && list.getEntries().size() > 1) {
+            try {
+                BedrockPacketCodec codec = ctx.pipeline().get(BedrockPacketCodec.class);
+                this.splitPlayerList(ctx, codec, wrapper, list.getEntries());
+            } finally {
+                wrapper.release();
+            }
+        } else {
+            this.enqueue(ctx, wrapper, framedBytes);
+        }
         promise.trySuccess();
+    }
+
+    private void enqueue(ChannelHandlerContext ctx, BedrockPacketWrapper wrapper, int framedBytes) {
+        if (!this.messages.isEmpty() && framedBytes > this.byteLimit - this.pendingBytes) {
+            try {
+                this.writeBatch(ctx);
+            } catch (Throwable failure) {
+                wrapper.release();
+                throw failure;
+            }
+        }
+        this.messages.add(wrapper);
+        this.pendingBytes += framedBytes;
+        if (this.messages.size() == this.packetLimit || this.pendingBytes >= this.byteLimit) {
+            this.writeBatch(ctx);
+        }
+    }
+
+    private void splitPlayerList(ChannelHandlerContext ctx, BedrockPacketCodec codec,
+                                 BedrockPacketWrapper original, List<PlayerListEntry> entries) throws Exception {
+        int middle = entries.size() / 2;
+        this.enqueuePlayerList(ctx, codec, original, entries.subList(0, middle));
+        this.enqueuePlayerList(ctx, codec, original, entries.subList(middle, entries.size()));
+    }
+
+    private void enqueuePlayerList(ChannelHandlerContext ctx, BedrockPacketCodec codec,
+                                   BedrockPacketWrapper original, List<PlayerListEntry> entries) throws Exception {
+        // The original packet has passed plugin hooks. Encode its entries with the negotiated codec.
+        PlayerListPacket list = new PlayerListPacket();
+        list.getEntries().addAll(entries);
+        BedrockPacketWrapper part = BedrockPacketWrapper.create(original.getPacketId(), original.getSenderSubClientId(),
+            original.getTargetSubClientId(), list, null);
+        try {
+            original.getFlags().forEach(part::setFlag);
+            ByteBuf encoded = ctx.alloc().ioBuffer();
+            part.setPacketBuffer(encoded);
+            codec.encodeHeader(encoded, part);
+            codec.getCodec().tryEncode(codec.getHelper(), encoded, list);
+            int framedBytes = MAX_VARINT_BYTES + encoded.readableBytes();
+            if (framedBytes <= this.byteLimit || entries.size() == 1) {
+                this.enqueue(ctx, part.retain(), framedBytes);
+                return;
+            }
+        } finally {
+            part.release();
+        }
+        this.splitPlayerList(ctx, codec, original, entries);
     }
 
     @Override
     public void flush(ChannelHandlerContext ctx) throws Exception {
-        if (this.messages.isEmpty()) {
-            super.flush(ctx);
-            return;
+        if (!this.messages.isEmpty()) {
+            this.writeBatch(ctx);
         }
+        super.flush(ctx);
+    }
 
+    private void writeBatch(ChannelHandlerContext ctx) {
         final ByteBuf buf = ctx.alloc().ioBuffer(this.pendingBytes);
         this.pendingBytes = 0;
         final BedrockBatchWrapper batch = BedrockBatchWrapper.newInstance();
@@ -72,8 +146,6 @@ public final class FlatBatchEncoder extends ChannelOutboundHandlerAdapter {
             buf.release();
             batch.release();
         }
-
-        super.flush(ctx);
     }
 
     @Override

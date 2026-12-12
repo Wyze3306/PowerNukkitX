@@ -1,19 +1,14 @@
 package org.powernukkitx.network.process;
 
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.AccessLevel;
 import lombok.Data;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.cloudburstmc.math.vector.Vector2f;
-import org.cloudburstmc.nbt.NbtMap;
 import org.cloudburstmc.protocol.bedrock.BedrockServerSession;
 import org.cloudburstmc.protocol.bedrock.data.*;
 import org.cloudburstmc.protocol.bedrock.data.camera.CameraAimAssistPresetPacketOperation;
-import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
-import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
-import org.cloudburstmc.protocol.bedrock.data.inventory.ItemVersion;
 import org.cloudburstmc.protocol.bedrock.data.payload.ServerTelemetryData;
 import org.cloudburstmc.protocol.bedrock.data.payload.common.DimensionType;
 import org.cloudburstmc.protocol.bedrock.data.payload.connection.DisconnectPacketMessages;
@@ -24,18 +19,16 @@ import org.cloudburstmc.protocol.bedrock.data.payload.skin.SerializedSkin;
 import org.cloudburstmc.protocol.bedrock.data.payload.pack.PackIdVersion;
 import org.cloudburstmc.protocol.bedrock.data.payload.pack.PackInfoData;
 import org.cloudburstmc.protocol.bedrock.packet.*;
-import org.cloudburstmc.protocol.common.DefinitionRegistry;
-import org.cloudburstmc.protocol.common.SimpleDefinitionRegistry;
 import org.cloudburstmc.protocol.common.util.OptionalBoolean;
 import org.jetbrains.annotations.Nullable;
 import org.powernukkitx.Player;
+import org.powernukkitx.network.proxy.ProxyLink;
 import org.powernukkitx.PlayerHandle;
 import org.powernukkitx.Server;
 import org.powernukkitx.block.customblock.CustomBlockDefinition;
 import org.powernukkitx.config.category.network.RateLimitSettings;
 import org.powernukkitx.entity.data.property.EntityProperty;
 import org.powernukkitx.event.player.PlayerCreationEvent;
-import org.powernukkitx.nbt.tag.CompoundTag;
 import org.powernukkitx.network.process.pack.InternalPackManager;
 import org.powernukkitx.registry.ItemRegistry;
 import org.powernukkitx.registry.ItemRuntimeIdRegistry;
@@ -54,7 +47,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.Collection;
-import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -98,6 +90,7 @@ public class PlayerSessionHolder {
     private InternalPackManager internalPackManager;
 
     private static final long WARN_TIME_INTERVAL_IN_MS = 2000L;
+    private static final LoginItemPaletteCache LOGIN_ITEM_PALETTES = new LoginItemPaletteCache();
 
     /**
      * Whether the client has yet to send its login: a connection that stays silent here holds a
@@ -218,7 +211,8 @@ public class PlayerSessionHolder {
     public void sendResourcePacksInfo(Server server) {
         final ResourcePacksInfoPacket infoPacket = new ResourcePacksInfoPacket();
 
-        for (final var resourcePack : server.getResourcePackManager().getResourceStack()) {
+        final var packs = server.getResourcePackManager().getResourceStack();
+        for (final var resourcePack : packs) {
             final PackInfoData packInfoData = new PackInfoData();
             final PackIdVersion packIdVersion = new PackIdVersion();
 
@@ -251,6 +245,11 @@ public class PlayerSessionHolder {
         infoPacket.setWorldTemplateIdAndVersion(packIdVersion);
         infoPacket.setForceDisableVibrantVisuals(!server.allowVibrantVisuals());
 
+        var channel = this.session.getPeer().getChannel();
+        ProxyLink proxy = ProxyLink.get(channel);
+        if (proxy != null) {
+            proxy.sendPackFiles(channel, packs);
+        }
         this.session.sendPacketImmediately(infoPacket);
     }
 
@@ -369,6 +368,11 @@ public class PlayerSessionHolder {
 
         this.player.setCanClimb(true);
         this.player.setMovementSpeed(this.player.getMovementSpeed());
+
+        ProxyLink proxy = ProxyLink.get(this.session.getPeer().getChannel());
+        if (proxy != null && proxy.resumeProfile() != null) {
+            proxy.finishTransferLogin();
+        }
     }
 
     private void sendStartGame(Server server) {
@@ -447,8 +451,13 @@ public class PlayerSessionHolder {
         packet.setEnchantmentSeed(this.player.getEnchantmentSeed());
 
         packet.getBlockProperties().addAll(Registries.BLOCK.getDataDrivenProperties());
-        for (final CustomBlockDefinition definition : Registries.BLOCK.getCustomBlockDefinitionList()) {
-            packet.getBlockProperties().add(definition.toNetwork());
+        ProxyLink proxy = ProxyLink.get(this.session.getPeer().getChannel());
+        if (proxy != null) {
+            proxy.appendCustomBlocks(packet);
+        } else {
+            for (final CustomBlockDefinition definition : Registries.BLOCK.getCustomBlockDefinitionList()) {
+                packet.getBlockProperties().add(definition.toNetwork());
+            }
         }
         packet.setMultiplayerCorrelationId("");
         packet.setEnableItemStackNetManager(true);
@@ -461,42 +470,20 @@ public class PlayerSessionHolder {
     }
 
     private void sendItemRegistry() {
+        final var palette = itemPalette(this.protocol, ProxyLink.get(this.session.getPeer().getChannel()) != null);
+        this.session.getPeer().getCodecHelper().setItemDefinitions(palette.registry());
+        this.player.sendPacketImmediately(itemRegistryPacket(palette));
+    }
+
+    static LoginItemPaletteCache.Palette itemPalette(GameProtocol protocol, boolean proxySession) {
+        return LOGIN_ITEM_PALETTES.resolve(protocol, ItemRuntimeIdRegistry.getITEMDATA(),
+            ItemRegistry.getItemComponents(), Registries.ITEM.getCustomItemDefinition(), proxySession);
+    }
+
+    static ItemRegistryPacket itemRegistryPacket(LoginItemPaletteCache.Palette palette) {
         final ItemRegistryPacket itemRegistryPacket = new ItemRegistryPacket();
-        final List<ItemDefinition> itemDefinitions = new ObjectArrayList<>();
-
-        for (ItemRuntimeIdRegistry.ItemData data : ItemRuntimeIdRegistry.getITEMDATA()) {
-            CompoundTag tag = new CompoundTag();
-            if (ItemRegistry.getItemComponents().containsKey(data.identifier())) {
-                NbtMap itemTag = ItemRegistry.getItemComponents().getCompound(data.identifier());
-                tag.putCompound("components", CompoundTag.fromNetwork(itemTag.getCompound("components")));
-            } else if (Registries.ITEM.getCustomItemDefinition().containsKey(data.identifier())) {
-                tag = Registries.ITEM.getCustomItemDefinition().get(data.identifier()).nbt();
-            }
-            final NbtMap components = tag.toNetwork();
-            itemDefinitions.add(
-                new SimpleItemDefinition(
-                    data.identifier(),
-                    data.runtimeId(),
-                    ItemVersion.from(data.version()),
-                    data.componentBased(),
-                    components
-                )
-            );
-        }
-        if (!this.protocol.isNative()) {
-            // Same items under the ids of the client's version; its codec translates every id written
-            final List<ItemDefinition> legacyDefinitions = LegacyTables.get().items().downgradePalette(itemDefinitions);
-            itemDefinitions.clear();
-            itemDefinitions.addAll(legacyDefinitions);
-        }
-        itemRegistryPacket.getItemData().addAll(itemDefinitions);
-
-        final DefinitionRegistry<ItemDefinition> itemDefinitionRegistry = new SimpleDefinitionRegistry.Builder<ItemDefinition>()
-            .addAll(itemDefinitions)
-            .build();
-        this.session.getPeer().getCodecHelper().setItemDefinitions(itemDefinitionRegistry);
-
-        this.player.sendPacketImmediately(itemRegistryPacket);
+        itemRegistryPacket.getItemData().addAll(palette.definitions());
+        return itemRegistryPacket;
     }
 
     public void doPlayerCreation() {
@@ -506,6 +493,10 @@ public class PlayerSessionHolder {
         if (this.player == null) {
             this.session.close("Failed to create player");
             return;
+        }
+        ProxyLink proxy = ProxyLink.get(this.session.getPeer().getChannel());
+        if (proxy != null) {
+            proxy.setPlayer(this.player);
         }
         this.playerHandle = new PlayerHandle(this.player);
         this.player.setPlayerHandle(this.playerHandle);

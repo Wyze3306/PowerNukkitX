@@ -203,6 +203,9 @@ class LegacyTablesTest {
         Assertions.assertEquals(47, items.downgrade(potion("minecraft:arrow", 47)).getDamage());
         Assertions.assertFalse(items.isRepresentable("minecraft:lingering_potion", 48));
         Assertions.assertTrue(items.isRepresentable("minecraft:lingering_potion", -1), "a recipe wildcard is no variant");
+        Assertions.assertFalse(items.isRepresentable("minecraft:music_disc_flurry", Integer.MIN_VALUE));
+        Assertions.assertTrue(items.isRepresentable("minecraft:apple", Integer.MAX_VALUE));
+        Assertions.assertTrue(items.isRepresentable("my:custom", Integer.MAX_VALUE));
 
         final int potion = nativeData.itemIds().getInt("minecraft:potion");
         Assertions.assertEquals(legacyData.itemIds().getInt("minecraft:potion") << 16, items.downgradePacked(potion << 16 | 48));

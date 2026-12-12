@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.netty.channel.nethernet.NetherNetChannel;
+import org.powernukkitx.network.proxy.ProxyLink;
 import org.cloudburstmc.protocol.bedrock.BedrockServerSession;
 import org.cloudburstmc.protocol.bedrock.data.*;
 import org.cloudburstmc.protocol.bedrock.data.actor.ActorDataTypes;
@@ -43,6 +44,7 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.InventoryLeftTabIndex;
 import org.cloudburstmc.protocol.bedrock.data.inventory.InventoryRightTabIndex;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemUseMethod;
 import org.cloudburstmc.protocol.bedrock.data.payload.common.DimensionType;
+import org.cloudburstmc.protocol.bedrock.data.payload.connection.DisconnectPacketMessages;
 import org.cloudburstmc.protocol.bedrock.data.payload.move.MovePlayerTeleportData;
 import org.cloudburstmc.protocol.bedrock.data.payload.move.PositionMode;
 import org.cloudburstmc.protocol.bedrock.data.payload.move.TeleportationCause;
@@ -169,6 +171,7 @@ import org.powernukkitx.nbt.tag.ListTag;
 import org.powernukkitx.nbt.tag.StringTag;
 import org.powernukkitx.network.FlushablePeer;
 import org.powernukkitx.network.primitiveshape.PrimitiveShapes;
+import org.powernukkitx.network.process.NetworkState;
 import org.powernukkitx.network.process.PacketHandler;
 import org.powernukkitx.network.protocol.GameProtocol;
 import org.powernukkitx.network.process.auth.ClientChainData;
@@ -310,6 +313,7 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
     protected final int spawnThreshold;
     protected int messageLimitCounter = 2;
     protected AtomicBoolean connected = new AtomicBoolean(true);
+    private final Object playerDataSaveLock = new Object();
     protected InetSocketAddress socketAddress;
     /**
      * Whether to remove the color character in the chat of the changed player as §c §1
@@ -1299,6 +1303,30 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
      */
     public void requestClose(String reason) {
         this.pendingClose = reason;
+    }
+
+    /**
+     * Requests a proxy handoff from the network thread. With a shared game loop, the main
+     * scheduler can process the handoff even when the level's adaptive tick rate skips a tick.
+     * A level with its own thread handles the request during its player update.
+     */
+    @ApiStatus.Internal
+    public void requestProxyTransferClose() {
+        this.requestClose("Server transfer");
+        Server server = this.getServer();
+        if (!server.isLevelThreadMode()) {
+            server.getScheduler().scheduleTask(this::closeProxyTransferOnMainLoop);
+        }
+    }
+
+    private void closeProxyTransferOnMainLoop() {
+        if (this.pendingClose == null || !this.spawned || !this.loggedIn) {
+            return;
+        }
+        this.drainInboundPackets();
+        if (this.loggedIn) {
+            this.closeIfRequested();
+        }
     }
 
     private boolean closeIfRequested() {
@@ -2367,7 +2395,7 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         if (data == null) return;
 
         final SetActorDataPacket packet = new SetActorDataPacket();
-        packet.setActorData(this.getActorDataMap());
+        packet.setActorData(this.snapshotActorData());
         packet.setTargetRuntimeID(this.getId());
         packet.setSyncedProperties(data);
 
@@ -2382,8 +2410,11 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
 
     @Override
     public void spawnTo(Player player) {
-        if (player.spawned && this.isAlive() && player.getLevel() == this.level && player.canSee(this)/* && !this.isSpectator()*/) {
+        if (this.isOnline() && player.spawned && this.isAlive() && player.getLevel() == this.level && player.canSee(this)/* && !this.isSpectator()*/) {
             super.spawnTo(player);
+            if (!this.hasSpawned.containsKey(player.getLoaderId())) {
+                return;
+            }
             this.broadcastClientSyncedProperties(player);
 
             if (this.isSpectator()) {
@@ -3361,7 +3392,8 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
      */
     public long getPing() {
         final Channel channel = this.session.getPeer().getChannel();
-        return channel instanceof NetherNetChannel netherNet ? netherNet.getPing() : -1;
+        ProxyLink proxy = ProxyLink.get(channel);
+        return proxy == null ? (channel instanceof NetherNetChannel netherNet ? netherNet.getPing() : -1) : proxy.ping();
     }
 
     public boolean sleepOn(Vector3 pos) {
@@ -3993,7 +4025,6 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         if (!this.isOnline()) {
             return;
         }
-
         if (this.nextChunkOrderRun-- <= 0 || this.chunk == null) {
             this.nextChunkOrderRun = 0;
             // Vanilla cadence is one run per 20 Hz tick;
@@ -4007,8 +4038,11 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
 
         tickGroundHold();
 
-        if (this.chunkLoadCount >= this.spawnThreshold && !this.spawned && loggedIn) {
-            this.doFirstSpawn();
+        if (!this.spawned && loggedIn) {
+            ProxyLink proxy = ProxyLink.get(this.session.getPeer().getChannel());
+            if (this.chunkLoadCount >= this.spawnThreshold || proxy != null && proxy.transferTerrainReady(this)) {
+                this.doFirstSpawn();
+            }
         }
     }
 
@@ -4690,9 +4724,15 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
     }
 
     public void close(TextContainer message, String reason, String disconnectScreenMessage) {
-        if (this.closed || !this.connected.compareAndSet(true, false)) {
-            return;
+        // Wait for an active snapshot before the close path changes the player's inventories.
+        synchronized (this.playerDataSaveLock) {
+            if (this.closed || !this.connected.compareAndSet(true, false)) {
+                return;
+            }
         }
+        Channel channel = this.session.getPeer().getChannel();
+        ProxyLink proxy = ProxyLink.get(channel);
+        boolean transferring = proxy != null && proxy.isReleasing();
         //output logout information
         log.info(this.getServer().getLanguage().tr("nukkit.player.logOut",
             TextFormat.AQUA + this.getName() + TextFormat.WHITE,
@@ -4749,10 +4789,19 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         // Otherwise shared inventories keep stale viewers after reconnects or UI transitions.
         closeStep("windows", () -> this.removeAllWindows(false));
 
+        boolean transferSaved = false;
         if (ev != null && ev.getAutoSave() && this.nbt != null) {
-            // A failed save must never abort the teardown below: the player would stay registered
-            // on the server and in its level as a ghost.
-            closeStep("save", this::save);
+            if (transferring) {
+                try {
+                    synchronized (this.playerDataSaveLock) {
+                        transferSaved = proxy.saveForRelease(this::save);
+                    }
+                } catch (RuntimeException e) {
+                    log.error("Player {} transfer: save failed", this.getName(), e);
+                }
+            } else {
+                closeStep("save", this::save);
+            }
         }
         closeStep("entity", super::close);
 
@@ -4802,8 +4851,19 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         log.debug("Closing player network session");
         log.debug(reason);
         // true when the server closes the client connection
-        if (this.session.isConnected()) {
-            this.session.disconnect(disconnectScreenMessage, false);
+        if (transferring) {
+            proxy.finishRelease(channel, this.closed && transferSaved);
+        } else if (this.session.isConnected()) {
+            if (proxy != null
+                && this.server.getNetwork().getState() == NetworkState.STOPPING
+                && Objects.equals(reason, this.server.getSettings().miscSettings().shutdownMessage())) {
+                final DisconnectPacket packet = new DisconnectPacket();
+                packet.setReason(DisconnectFailReason.SHUTDOWN);
+                packet.setMessages(new DisconnectPacketMessages(disconnectScreenMessage, ""));
+                this.session.sendPacketImmediately(packet);
+            } else {
+                this.session.disconnect(disconnectScreenMessage, false);
+            }
         }
     }
 
@@ -4885,8 +4945,19 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
     }
 
     public void save(boolean async) {
-        Preconditions.checkState(!this.closed, "Tried to save closed player");
+        synchronized (this.playerDataSaveLock) {
+            Preconditions.checkState(!this.closed, "Tried to save closed player");
+            if (async && !this.connected.get()) {
+                ProxyLink proxy = ProxyLink.get(this.session.getPeer().getChannel());
+                if (proxy != null && proxy.isReleasing()) {
+                    return;
+                }
+            }
+            this.savePlayerData(async);
+        }
+    }
 
+    private void savePlayerData(boolean async) {
         saveNBT();
 
         if (this.level != null && this.level.getProvider() != null) {
@@ -4921,7 +4992,13 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
             this.recipeBook.save(this.nbt);
 
             if (!this.getName().isBlank() && this.nbt != null) {
-                this.server.saveOfflinePlayerData(this.uuid, this.getNbt(), async);
+                ProxyLink proxy = ProxyLink.get(this.session.getPeer().getChannel());
+                if (!async && proxy != null && proxy.isReleasing()) {
+                    this.server.saveTransferredPlayerData(this.uuid, this.getNbt());
+                    proxy.markSaved();
+                } else {
+                    this.server.saveOfflinePlayerData(this.uuid, this.getNbt(), async);
+                }
             }
         }
     }
@@ -6616,7 +6693,9 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
      * @param address the address
      */
     public void transfer(InetSocketAddress address) {
-        String hostName = address.getAddress().getHostAddress();
+        // The proxy routes by the original name and port from its server configuration.
+        final boolean proxied = ProxyLink.get(this.getSession().getPeer().getChannel()) != null;
+        String hostName = proxied ? address.getHostString() : address.getAddress().getHostAddress();
         int port = address.getPort();
         final TransferPacket pk = new TransferPacket();
         pk.setServerAddress(hostName);
@@ -7687,11 +7766,7 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
     }
 
     public void syncCreativeContent() {
-        final CreativeContentPacket packet = new CreativeContentPacket();
-        packet.getGroups().addAll(Registries.CREATIVE.getCreativeGroups());
-        packet.getEntries().addAll(Registries.CREATIVE.getCreativeItemData());
-
-        this.sendPacketImmediately(packet);
+        this.sendPacketImmediately(Registries.CREATIVE.createCreativeContentPacket());
     }
 
     public void clearLastUsedItem() {

@@ -75,24 +75,7 @@ public class BiomeRegistry implements IRegistry<Integer, Pair<Short, BiomeDefini
              var nbtInputStream = NbtUtils.createGZIPReader(stream)) {
             final NbtMap root = (NbtMap) nbtInputStream.readTag();
             addToBiomeStringList(root.getList("biomeStringList", NbtType.STRING));
-            final List<NbtMap> biomeData = root.getList("biomeData", NbtType.COMPOUND);
-            final List<Pair<Short, BiomeDefinitionData>> biomes = this.parseBiomeDefinitions(biomeData);
-            for (Pair<Short, BiomeDefinitionData> pair : biomes) {
-                LIST.add(pair);
-                final String biomeName = BIOME_STRING_LIST.get(pair.key());
-                final int biomeId = this.getBiomeId(biomeName);
-                this.register(biomeId, Pair.of(pair.key(), pair.value()));
-
-                final List<Short> shortTags = pair.second().getTags();
-                final List<String> tags = new ObjectArrayList<>();
-                if (shortTags != null) {
-                    for (short tag : shortTags) {
-                        tags.add(BIOME_STRING_LIST.get(tag));
-                    }
-                }
-                BIOME_NAME_TO_TAGS_MAP.put(biomeName, shortTags == null ? Collections.emptyList() : tags);
-                BIOME_ID_TO_TAGS_MAP.put(biomeId, shortTags == null ? Collections.emptyList() : tags);
-            }
+            this.loadDefinitions(root.getList("biomeData", NbtType.COMPOUND));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (RegisterException e) {
@@ -144,6 +127,8 @@ public class BiomeRegistry implements IRegistry<Integer, Pair<Short, BiomeDefini
         isLoad.set(false);
         DEFINITIONS.clear();
         NAME2ID.clear();
+        ID2NAME.clear();
+        LIST.clear();
         BIOME_STRING_LIST.clear();
         BIOME_STRING_INDEX.clear();
         BIOME_NAME_TO_TAGS_MAP.clear();
@@ -216,7 +201,13 @@ public class BiomeRegistry implements IRegistry<Integer, Pair<Short, BiomeDefini
         // NAME2ID
         int nameSize = in.readInt();
         for (int i = 0; i < nameSize; i++) {
-            NAME2ID.put(in.readUTF(), in.readInt());
+            final String name = in.readUTF();
+            final int id = in.readInt();
+            NAME2ID.put(name, id);
+            // The cache includes namespaced aliases registered alongside the names used by getBiomeName.
+            if (!name.startsWith("minecraft:")) {
+                ID2NAME.put(id, name);
+            }
         }
         // BIOME_STRING_LIST
         int listSize = in.readInt();
@@ -231,16 +222,9 @@ public class BiomeRegistry implements IRegistry<Integer, Pair<Short, BiomeDefini
         in.readFully(nbtBytes);
         try (var inputStream = new ByteArrayInputStream(nbtBytes); var nbtInputStream = NbtUtils.createReader(inputStream)) {
             final NbtMap root = (NbtMap) nbtInputStream.readTag();
-            final List<NbtMap> biomeData = root.getList("biomeData", NbtType.COMPOUND);
-            final List<Pair<Short, BiomeDefinitionData>> definition = this.parseBiomeDefinitions(biomeData);
-            for (Pair<Short, BiomeDefinitionData> pair : definition) {
-                final int biomeId = this.getBiomeId(BIOME_STRING_LIST.get(pair.key()));
-                try {
-                    this.register(biomeId, Pair.of(pair.key(), pair.value()));
-                } catch (RegisterException e) {
-                    throw new RuntimeException(e);
-                }
-            }
+            this.loadDefinitions(root.getList("biomeData", NbtType.COMPOUND));
+        } catch (RegisterException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -267,12 +251,26 @@ public class BiomeRegistry implements IRegistry<Integer, Pair<Short, BiomeDefini
         return this.containsTag(tag, this.get(biomeId).second());
     }
 
-    private List<Pair<Short, BiomeDefinitionData>> parseBiomeDefinitions(List<NbtMap> nbtMap) {
-        final List<Pair<Short, BiomeDefinitionData>> map = new ObjectArrayList<>();
-        for (NbtMap biomeData : nbtMap) {
-            map.add(Pair.of(biomeData.getShort("index"), this.readBiomeDefinitionData(biomeData.getCompound("data"))));
+    private void loadDefinitions(List<NbtMap> biomeDataList) throws RegisterException {
+        for (NbtMap biomeData : biomeDataList) {
+            final short index = biomeData.getShort("index");
+            final BiomeDefinitionData definition = this.readBiomeDefinitionData(biomeData.getCompound("data"));
+            final Pair<Short, BiomeDefinitionData> pair = Pair.of(index, definition);
+            final String biomeName = BIOME_STRING_LIST.get(index);
+            final int biomeId = this.getBiomeId(biomeName);
+            this.register(biomeId, pair);
+            LIST.add(pair);
+
+            final List<Short> indices = definition.getTags();
+            final List<String> tags = indices == null ? Collections.emptyList() : new ObjectArrayList<>(indices.size());
+            if (indices != null) {
+                for (short tag : indices) {
+                    tags.add(BIOME_STRING_LIST.get(tag));
+                }
+            }
+            BIOME_NAME_TO_TAGS_MAP.put(biomeName, tags);
+            BIOME_ID_TO_TAGS_MAP.put(biomeId, tags);
         }
-        return map;
     }
 
     private BiomeDefinitionData readBiomeDefinitionData(NbtMap nbtMap) {

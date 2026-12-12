@@ -44,11 +44,13 @@ public class PluginManager {
 
     protected final Map<String, Permission> defaultPermsOp = new HashMap<>();
 
+    // Login may update subscriptions on a network thread while a tick broadcasts to them.
+    // Guard both the map and its weak sets with the map's monitor.
     protected final Map<String, Set<Permissible>> permSubs = new HashMap<>();
 
-    protected final Set<Permissible> defSubs = Collections.newSetFromMap(new WeakHashMap<>());
+    protected final Set<Permissible> defSubs = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
-    protected final Set<Permissible> defSubsOp = Collections.newSetFromMap(new WeakHashMap<>());
+    protected final Set<Permissible> defSubsOp = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     @Getter
     protected final Map<String, PluginLoader> fileAssociations = new HashMap<>();
@@ -405,26 +407,30 @@ public class PluginManager {
     }
 
     public void subscribeToPermission(String permission, Permissible permissible) {
-        if (!this.permSubs.containsKey(permission)) {
-            this.permSubs.put(permission, Collections.newSetFromMap(new WeakHashMap<>()));
+        synchronized (this.permSubs) {
+            this.permSubs.computeIfAbsent(permission, ignored -> Collections.newSetFromMap(new WeakHashMap<>()))
+                .add(permissible);
         }
-        this.permSubs.get(permission).add(permissible);
     }
 
     public void unsubscribeFromPermission(String permission, Permissible permissible) {
-        if (this.permSubs.containsKey(permission)) {
-            this.permSubs.get(permission).remove(permissible);
-            if (this.permSubs.get(permission).isEmpty()) {
+        synchronized (this.permSubs) {
+            Set<Permissible> subscribers = this.permSubs.get(permission);
+            if (subscribers == null) {
+                return;
+            }
+            subscribers.remove(permissible);
+            if (subscribers.isEmpty()) {
                 this.permSubs.remove(permission);
             }
         }
     }
 
     public Set<Permissible> getPermissionSubscriptions(String permission) {
-        if (this.permSubs.containsKey(permission)) {
-            return new HashSet<>(this.permSubs.get(permission));
+        synchronized (this.permSubs) {
+            Set<Permissible> subscribers = this.permSubs.get(permission);
+            return subscribers == null ? new HashSet<>() : new HashSet<>(subscribers);
         }
-        return new HashSet<>();
     }
 
     public void subscribeToDefaultPerms(boolean op, Permissible permissible) {
@@ -444,10 +450,9 @@ public class PluginManager {
     }
 
     public Set<Permissible> getDefaultPermSubscriptions(boolean op) {
-        if (op) {
-            return new HashSet<>(this.defSubsOp);
-        } else {
-            return new HashSet<>(this.defSubs);
+        Set<Permissible> subscribers = op ? this.defSubsOp : this.defSubs;
+        synchronized (subscribers) {
+            return new HashSet<>(subscribers);
         }
     }
 

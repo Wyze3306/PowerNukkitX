@@ -242,7 +242,13 @@ public class EntityHuman extends EntityHumanType {
 
     @Override
     public void spawnTo(Player player) {
-        if (this != player && !this.hasSpawned.containsKey(player.getLoaderId())) {
+        if (this != player && !this.closed && !this.hasSpawned.containsKey(player.getLoaderId())) {
+            // A joining or departing human can still be visible in the chunk's entity map.
+            final var inventory = this.getInventory();
+            final var offhand = this.getOffhandInventory();
+            if (inventory == null || offhand == null) {
+                return;
+            }
             this.hasSpawned.put(player.getLoaderId(), player);
 
 
@@ -255,11 +261,13 @@ public class EntityHuman extends EntityHumanType {
             else
                 this.server.updatePlayerListData(this.getUniqueId(), this.getId(), this.getName(), this.skin, Color.WHITE, new Player[]{player});
 
-            this.actorDataMap.put(RESERVED_139, 0L);
-            this.actorDataMap.put(NAMEPLATE_RENDER_DISTANCE_MAX,  64.0f);
+            synchronized (this.actorDataMap) {
+                this.actorDataMap.put(RESERVED_139, 0L);
+                this.actorDataMap.put(NAMEPLATE_RENDER_DISTANCE_MAX, 64.0f);
+            }
 
             final AddPlayerPacket addPlayerPacket = new AddPlayerPacket();
-            addPlayerPacket.setActorData(this.actorDataMap);
+            addPlayerPacket.setActorData(this.snapshotActorData());
             addPlayerPacket.setUuid(this.getUniqueId());
             addPlayerPacket.setPlayerName(this.getName());
             addPlayerPacket.setTargetActorID(this.getId());
@@ -267,7 +275,7 @@ public class EntityHuman extends EntityHumanType {
             addPlayerPacket.setPosition(this.getPosition().toNetwork());
             addPlayerPacket.setVelocity(this.getMotionVector());
             addPlayerPacket.setRotation(this.getRotationVector());
-            addPlayerPacket.setCarriedItem(this.getInventory().getItemInMainHand().toNetwork());
+            addPlayerPacket.setCarriedItem(inventory.getItemInMainHand().toNetwork());
             addPlayerPacket.setDeviceId("");
             addPlayerPacket.setPlatformChatId("");
             addPlayerPacket.setBuildPlatform(BuildPlatform.UNKNOWN);
@@ -278,8 +286,8 @@ public class EntityHuman extends EntityHumanType {
             );
             player.sendPacket(addPlayerPacket);
 
-            this.inventory.sendArmorContents(player);
-            this.offhandInventory.sendContents(player);
+            inventory.sendArmorContents(player);
+            offhand.sendContents(player);
 
             if (this.riding != null) {
                 final SetActorLinkPacket setActorLinkPacket = new SetActorLinkPacket();
