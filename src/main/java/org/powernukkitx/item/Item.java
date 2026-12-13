@@ -2700,6 +2700,14 @@ public abstract class Item implements Cloneable, ItemID {
     }
 
     public ItemData toNetwork() {
+        // An empty slot must go out as ItemData.AIR. Since the 1.26 item descriptor every field is
+        // written, so air built here would carry usingNetId, a stack net id and the air block
+        // runtime id: the client then holds a stack it cannot touch, and touch input (which goes
+        // through the cursor) stops picking anything up. #3045 only fixed the initial inventory;
+        // every later slot update, full resend and cursor update went through here.
+        if (this.isNull()) {
+            return ItemData.AIR;
+        }
         final boolean hasNbt = this.getNbt() != null;
         if ((this.getNetId() == null || this.getNetId() == 0) && !this.getIdentifier().equals(Item.AIR.getIdentifier())) {
             this.autoAssignStackNetworkId();
