@@ -3,6 +3,22 @@ package org.powernukkitx.inventory;
 import org.cloudburstmc.protocol.bedrock.data.payload.experiment.ExperimentToggle;
 import org.powernukkitx.Player;
 import org.powernukkitx.Server;
+import org.powernukkitx.block.Block;
+import org.powernukkitx.block.BlockChiseledCopperBase;
+import org.powernukkitx.block.BlockCopperBase;
+import org.powernukkitx.block.BlockDirt;
+import org.powernukkitx.block.BlockDirtWithRoots;
+import org.powernukkitx.block.BlockDoubleSlabCopperBase;
+import org.powernukkitx.block.BlockLog;
+import org.powernukkitx.block.BlockMossBlock;
+import org.powernukkitx.block.BlockMycelium;
+import org.powernukkitx.block.BlockNetherrack;
+import org.powernukkitx.block.BlockNylium;
+import org.powernukkitx.block.BlockPumpkin;
+import org.powernukkitx.block.BlockSlabCopperBase;
+import org.powernukkitx.block.BlockSnow;
+import org.powernukkitx.block.BlockStairsCopperBase;
+import org.powernukkitx.block.BlockTnt;
 import org.powernukkitx.event.player.PlayerSwapOffhandEvent;
 import org.powernukkitx.item.Item;
 
@@ -31,6 +47,22 @@ public final class OffhandParity {
             enabled = on;
         }
         return on;
+    }
+
+    /**
+     * Whether a click on {@code target} with a block in the off-hand would do something else than place it. Blocks
+     * that only react to a tool, bone meal or flint (grass, dirt, snow, logs, TNT, copper, moss…) do nothing with a
+     * plain block: the block is placed against them, as in vanilla. The others (frame, flower pot, composter,
+     * containers, doors…) are not clicked from the off-hand: many of them write their result to the main hand.
+     */
+    public static boolean reactsToClick(Block target) {
+        if (!target.canBeActivated()) return false;
+        return !(target instanceof BlockDirt || target instanceof BlockDirtWithRoots || target instanceof BlockMycelium
+            || target instanceof BlockNylium || target instanceof BlockNetherrack || target instanceof BlockMossBlock
+            || target instanceof BlockLog || target instanceof BlockPumpkin || target instanceof BlockSnow
+            || target instanceof BlockTnt || target instanceof BlockCopperBase || target instanceof BlockChiseledCopperBase
+            || target instanceof BlockSlabCopperBase || target instanceof BlockStairsCopperBase
+            || target instanceof BlockDoubleSlabCopperBase);
     }
 
     /**

@@ -564,8 +564,8 @@ public class InventoryTransactionHandler implements PacketHandler<InventoryTrans
     /**
      * {@link #handleUseItem} PLACE for a block held in the off-hand: the block is placed, the off-hand stack loses
      * one, and when the server refuses, the true off-hand and blocks are sent back (no ghost block, no ghost count).
-     * A click on a block that reacts to a click (chest, door, bed, frame…) is not done with the off-hand: those
-     * write their result to the main hand.
+     * A click on a block that reacts to a click with any item (chest, door, bed, frame…) is not done with the
+     * off-hand: those write their result to the main hand. Grass, snow, logs… only react to tools: the block goes on.
      */
     private void handleOffhandPlace(@NotNull PlayerHandle playerHandle, @NotNull ItemUseInventoryTransaction transaction) {
         Player player = playerHandle.player;
@@ -577,7 +577,7 @@ public class InventoryTransactionHandler implements PacketHandler<InventoryTrans
         player.setOffhandAction(true);
         try {
             Block target = player.level.getBlock(blockVector.asVector3());
-            if (player.canInteract(blockVector.add(0.5, 0.5, 0.5)) && !target.canBeActivated()) {
+            if (player.canInteract(blockVector.add(0.5, 0.5, 0.5)) && !OffhandParity.reactsToClick(target)) {
                 Item oldItem = held.clone();
                 Item result = player.level.useItemOn(blockVector.asVector3(), held, face, transaction, player);
                 if (result != null) {
