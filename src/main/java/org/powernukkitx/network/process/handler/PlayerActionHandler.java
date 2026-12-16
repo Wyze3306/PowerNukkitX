@@ -1,6 +1,7 @@
 package org.powernukkitx.network.process.handler;
 
 import lombok.extern.slf4j.Slf4j;
+import org.powernukkitx.inventory.OffhandParity;
 import org.cloudburstmc.protocol.bedrock.data.PlayerActionType;
 import org.cloudburstmc.protocol.bedrock.data.payload.move.PositionMode;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerActionPacket;
@@ -126,6 +127,11 @@ public class PlayerActionHandler implements PacketHandler<PlayerActionPacket> {
             }
             case PlayerActionType.START_ITEM_USE_ON, PlayerActionType.STOP_ITEM_USE_ON -> {
                 // TODO
+            }
+            case PlayerActionType.INTERNAL_UPDATE -> {
+                // = SWAP_OFFHAND (the id was InternalUpdate before 1.26.70; the library keeps the old constant and
+                // SWAP_OFFHAND as an alias). offhand_parity experiment: same swap as the input flag, once per tick.
+                if (OffhandParity.enabled(server)) OffhandParity.swap(player);
             }
             default -> log.warn("{} sent invalid action id {}", player.getName(), packet.getAction());
         }

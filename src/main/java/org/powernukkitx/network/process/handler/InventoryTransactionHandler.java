@@ -19,6 +19,8 @@ import org.powernukkitx.event.player.PlayerInteractEntityEvent;
 import org.powernukkitx.event.player.PlayerInteractEvent;
 import org.powernukkitx.event.player.PlayerKickEvent;
 import org.powernukkitx.inventory.HumanInventory;
+import org.powernukkitx.inventory.HumanOffHandInventory;
+import org.powernukkitx.inventory.OffhandParity;
 import org.powernukkitx.inventory.InventoryHolder;
 import org.powernukkitx.item.Item;
 import org.powernukkitx.item.ItemBlock;
@@ -35,6 +37,7 @@ import org.powernukkitx.math.BlockVector3;
 import org.powernukkitx.math.Vector3;
 import org.powernukkitx.network.process.PacketHandler;
 import org.powernukkitx.network.process.PlayerSessionHolder;
+import org.cloudburstmc.protocol.bedrock.data.HandSlot;
 import org.cloudburstmc.protocol.bedrock.data.actor.ActorFlags;
 import org.cloudburstmc.protocol.bedrock.data.payload.inventory.transaction.InventorySourceFlags;
 import org.cloudburstmc.protocol.bedrock.data.payload.inventory.transaction.InventorySourceType;
@@ -67,9 +70,26 @@ public class InventoryTransactionHandler implements PacketHandler<InventoryTrans
         final PlayerHandle playerHandle = holder.getPlayerHandle();
         Player player = playerHandle.player;
         if (packet.getTransaction().getType().equals(InventoryTransactionDataType.ITEM_USE)) {
-            handleUseItem(playerHandle, (ItemUseInventoryTransaction) packet.getTransaction());
+            ItemUseInventoryTransaction useTransaction = (ItemUseInventoryTransaction) packet.getTransaction();
+            if (placesFromOffhand(player, useTransaction, server)) {
+                handleOffhandPlace(playerHandle, useTransaction);
+            } else if (offhand(useTransaction.getHand(), server)
+                    && (useTransaction.getActionType() == ItemUseActionType.PLACE || useTransaction.getActionType() == ItemUseActionType.USE)) {
+                // Off-hand use of something else than a block (food, bucket, armour…): much of PowerNukkitX writes the
+                // result of an item use to the main hand, which would duplicate or lose items. Refused for now.
+                refuseOffhand(player, useTransaction);
+            } else {
+                handleUseItem(playerHandle, useTransaction);
+            }
         } else if (packet.getTransaction().getType().equals(InventoryTransactionDataType.ITEM_USE_ON_ACTOR)) {
-            handleUseItemOnEntity(playerHandle, (ItemUseOnActorInventoryTransaction) packet.getTransaction());
+            ItemUseOnActorInventoryTransaction actorTransaction = (ItemUseOnActorInventoryTransaction) packet.getTransaction();
+            if (offhand(actorTransaction.getHand(), server) && actorTransaction.getActionType() == ItemUseOnActorActionType.INTERACT) {
+                // Same reason as above: entity interactions write their result to the main hand.
+                if (player.getOffhandInventory() != null) player.getOffhandInventory().sendContents(player);
+            } else {
+                // Attacks always strike with the main hand, whatever the client says.
+                handleUseItemOnEntity(playerHandle, actorTransaction);
+            }
         } else if (packet.getTransaction().getType().equals(InventoryTransactionDataType.ITEM_RELEASE)) {
             try {
                 final ItemReleaseInventoryTransaction releaseInventoryTransaction =
@@ -501,6 +521,84 @@ public class InventoryTransactionHandler implements PacketHandler<InventoryTrans
                 spear.onSpearStab(player, spearSpeed);
             }
             default -> log.debug("{} sent invalid item use action type {}", player.getName(), type);
+        }
+    }
+
+    // ─── off-hand (offhand_parity experiment) ─────────────────────────────
+
+    /** The client used its off-hand, and the server lets it (experiment on). Off: the hand is ignored as before. */
+    private static boolean offhand(HandSlot hand, Server server) {
+        return hand == HandSlot.OFFHAND && OffhandParity.enabled(server);
+    }
+
+    /**
+     * A block placed from the off-hand. Said by the client with the off-hand {@code HandSlot}; also taken as such
+     * when the client says main hand but sends the off-hand block while the main hand holds something else, so
+     * both ways a client could word it place the right block.
+     */
+    private static boolean placesFromOffhand(Player player, ItemUseInventoryTransaction transaction, Server server) {
+        if (transaction.getActionType() != ItemUseActionType.PLACE || !OffhandParity.enabled(server)) return false;
+        if (player.getInventory() == null || player.getOffhandInventory() == null) return false;
+        Item offhandItem = player.getOffhandInventory().getItem(0);
+        if (offhandItem.isNull() || !offhandItem.canBePlaced()) return false;
+        if (transaction.getHand() == HandSlot.OFFHAND) return true;
+        Item net = Item.fromNetwork(transaction.getItem());
+        return !player.getInventory().getItemInMainHand().equals(net, true, false) && offhandItem.equals(net, true, false);
+    }
+
+    private static void refuseOffhand(Player player, ItemUseInventoryTransaction transaction) {
+        if (player.getOffhandInventory() != null) player.getOffhandInventory().sendContents(player);
+        if (transaction.getActionType() == ItemUseActionType.PLACE) resendTarget(player, transaction);
+    }
+
+    /** The clicked block and the one next to it, as the server has them: no ghost block on the client. */
+    private static void resendTarget(Player player, ItemUseInventoryTransaction transaction) {
+        BlockVector3 blockVector = BlockVector3.fromNetwork(transaction.getPosition());
+        if (blockVector.distanceSquared(player) > 10000) return;
+        Block target = player.level.getBlock(blockVector.asVector3());
+        Block block = target.getSide(BlockFace.fromIndex(transaction.getFace()));
+        player.level.sendBlocks(new Player[]{player}, new Block[]{target, block}, Set.of(UpdateBlockPacket.Flag.NO_GRAPHIC));
+        player.level.sendBlocks(new Player[]{player}, new Block[]{target.getLevelBlockAtLayer(1), block.getLevelBlockAtLayer(1)}, Set.of(UpdateBlockPacket.Flag.NO_GRAPHIC), 1);
+    }
+
+    /**
+     * {@link #handleUseItem} PLACE for a block held in the off-hand: the block is placed, the off-hand stack loses
+     * one, and when the server refuses, the true off-hand and blocks are sent back (no ghost block, no ghost count).
+     * A click on a block that reacts to a click (chest, door, bed, frame…) is not done with the off-hand: those
+     * write their result to the main hand.
+     */
+    private void handleOffhandPlace(@NotNull PlayerHandle playerHandle, @NotNull ItemUseInventoryTransaction transaction) {
+        Player player = playerHandle.player;
+        HumanOffHandInventory offhand = player.getOffhandInventory();
+        BlockVector3 blockVector = BlockVector3.fromNetwork(transaction.getPosition());
+        BlockFace face = BlockFace.fromIndex(transaction.getFace());
+        Item held = offhand.getItem(0);
+        player.setDataFlag(ActorFlags.USING_ITEM, false);
+        player.setOffhandAction(true);
+        try {
+            Block target = player.level.getBlock(blockVector.asVector3());
+            if (player.canInteract(blockVector.add(0.5, 0.5, 0.5)) && !target.canBeActivated()) {
+                Item oldItem = held.clone();
+                Item result = player.level.useItemOn(blockVector.asVector3(), held, face, transaction, player);
+                if (result != null) {
+                    if (player.isCreative()) {
+                        return;
+                    }
+                    if (!result.equals(oldItem) || result.getCount() != oldItem.getCount()) {
+                        if (Objects.equals(oldItem.getId(), result.getId()) || result.isNull()) {
+                            offhand.setItem(0, result);
+                        } else {
+                            logTriedToSetButHadInHand(playerHandle, result, oldItem);
+                            offhand.sendContents(player);
+                        }
+                    }
+                    return;
+                }
+            }
+            offhand.sendContents(player);
+            resendTarget(player, transaction);
+        } finally {
+            player.setOffhandAction(false);
         }
     }
 

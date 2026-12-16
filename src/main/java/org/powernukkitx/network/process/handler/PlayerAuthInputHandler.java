@@ -10,6 +10,7 @@ import org.powernukkitx.entity.EntityPhysical;
 import org.powernukkitx.entity.item.EntityBoat;
 import org.powernukkitx.event.player.*;
 import org.powernukkitx.item.Item;
+import org.powernukkitx.inventory.OffhandParity;
 import org.powernukkitx.event.vehicle.VehicleMoveEvent;
 import org.powernukkitx.level.Location;
 import org.powernukkitx.block.Block;
@@ -107,6 +108,11 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
         }
         if (packet.getInputData().contains(PlayerAuthInputData.MISSED_SWING)) {
             player.getLevel().addLevelSoundEvent(player, SoundEvent.ATTACK_NO_DAMAGE, -1, "minecraft:player", false, false);
+        }
+        // offhand_parity experiment: key F (left face button of a controller, Shield button of touch) swaps hands.
+        // SWAP_OFFHAND is the bit called InternalUpdate before 1.26.70.
+        if (packet.getInputData().contains(PlayerAuthInputData.SWAP_OFFHAND) && OffhandParity.enabled(server)) {
+            OffhandParity.swap(player);
         }
         // Where the client says it is, which may be a tick ahead of the server
         final Vector3 reportedPosition = Vector3.fromNetwork(packet.getPosition()).subtract(0, player.getBaseOffset(), 0);
