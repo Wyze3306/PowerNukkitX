@@ -61,6 +61,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
@@ -70,6 +71,11 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 @Slf4j
 public class LevelDBProvider implements LevelProvider {
     static final Map<String, LevelDBStorage> CACHE = new ConcurrentHashMap<>();
+    /**
+     * Databases being opened off the main thread by {@link #openStorageAsync}, by path. Guarded by {@link #CACHE}: a
+     * path is in this map or in the cache, never both, so a world is never opened twice.
+     */
+    private static final Map<String, CompletableFuture<Void>> OPENING = new HashMap<>();
     private static final byte[] levelDatMagic = new byte[]{10, 0, 0, 0, 68, 11, 0, 0};
     private final ThreadLocal<WeakReference<IChunk>> lastChunk = new ThreadLocal<>();
     private final Object[] readLocks = new Object[64];
@@ -113,19 +119,31 @@ public class LevelDBProvider implements LevelProvider {
 
     public LevelDBProvider(Level level, String path) throws IOException {
         Arrays.setAll(readLocks, ignored -> new Object());
-        synchronized (CACHE) {
-            this.storage = CACHE.computeIfAbsent(path, p -> {
-                try {
-                    return new LevelDBStorage(0, p, new Options()
-                            .createIfMissing(true)
-                            .compressionType(CompressionType.ZLIB_RAW)
-                            .blockSize(64 * 1024));
-                } catch (IOException e) {
-                    throw new UncheckedIOException("Failed to create LevelDBStorage instance", e);
+        LevelDBStorage opened;
+        while (true) {
+            CompletableFuture<Void> opening;
+            synchronized (CACHE) {
+                opening = OPENING.get(path);
+                if (opening == null) {
+                    opened = CACHE.computeIfAbsent(path, p -> {
+                        try {
+                            return new LevelDBStorage(0, p, storageOptions());
+                        } catch (IOException e) {
+                            throw new UncheckedIOException("Failed to create LevelDBStorage instance", e);
+                        }
+                    });
+                    opened.incrementRefCount();
+                    break;
                 }
-            });
-            this.storage.incrementRefCount();
+            }
+            // Being opened by openStorageAsync: wait for it rather than open the same folder twice.
+            try {
+                opening.join();
+            } catch (RuntimeException ignored) {
+                // that opening failed: the loop opens it here and reports the error
+            }
         }
+        this.storage = opened;
         this.path = path;
         this.level = level;
         var levelDat = readLevelDat();
@@ -154,6 +172,61 @@ public class LevelDBProvider implements LevelProvider {
     }
 
     @UsedByReflection
+    private static Options storageOptions() {
+        return new Options()
+                .createIfMissing(true)
+                .compressionType(CompressionType.ZLIB_RAW)
+                .blockSize(64 * 1024);
+    }
+
+    /**
+     * Opens the database of the world at {@code path} on {@code executor}, so that the provider built later on the main
+     * thread finds it open. Opening replays the database's log and can write a table to disk: up to 1.3 s measured on
+     * Linesia prod for a faction island, during which the whole server stood still. Completes at once when the
+     * database is already open. The database opened stays in the cache unused until a provider takes it; whoever asked
+     * for it calls {@link #releaseStorageIfUnused} once its provider is built, or if it gives up.
+     */
+    public static CompletableFuture<Void> openStorageAsync(String path, Executor executor) {
+        CompletableFuture<Void> opening;
+        synchronized (CACHE) {
+            if (CACHE.containsKey(path)) return CompletableFuture.completedFuture(null);
+            opening = OPENING.get(path);
+            if (opening != null) return opening;
+            opening = new CompletableFuture<>();
+            OPENING.put(path, opening);
+        }
+        final CompletableFuture<Void> result = opening;
+        try {
+            executor.execute(() -> {
+                try {
+                    LevelDBStorage storage = new LevelDBStorage(0, path, storageOptions());
+                    synchronized (CACHE) {
+                        CACHE.put(path, storage);
+                        OPENING.remove(path);
+                    }
+                    result.complete(null);
+                } catch (Throwable t) {
+                    synchronized (CACHE) {
+                        OPENING.remove(path);
+                    }
+                    result.completeExceptionally(t);
+                }
+            });
+        } catch (RuntimeException rejected) {
+            synchronized (CACHE) {
+                OPENING.remove(path);
+            }
+            result.completeExceptionally(rejected);
+        }
+        return result;
+    }
+
+    /** Closes the database {@link #openStorageAsync} opened at {@code path} if no provider took it. */
+    public static void releaseStorageIfUnused(String path) {
+        LevelDBStorage storage = CACHE.get(path);
+        if (storage != null) storage.closeIfUnused();
+    }
+
     public static boolean isValid(String path) {
         boolean isValid = (new File(path, "level.dat").exists()) && new File(path, "db").isDirectory();
         if (isValid) {

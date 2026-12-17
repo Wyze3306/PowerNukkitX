@@ -255,6 +255,21 @@ public final class LevelDBStorage {
         }
     }
 
+    /** Closes the database if no provider holds it: one opened ahead of a world load that did not take place. */
+    void closeIfUnused() {
+        // Every change of refCount is made holding the cache lock, so it alone is enough here.
+        synchronized (LevelDBProvider.CACHE) {
+            if (refCount > 0) return;
+            try {
+                db.close();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            } finally {
+                LevelDBProvider.CACHE.remove(path, this);
+            }
+        }
+    }
+
     public synchronized void close() {
         synchronized (LevelDBProvider.CACHE) {
             refCount--;
