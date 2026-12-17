@@ -37,15 +37,19 @@ import org.cloudburstmc.nbt.NbtMap;
 import org.cloudburstmc.nbt.NbtUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.iq80.leveldb.DB;
+import org.iq80.leveldb.DBIterator;
 import org.iq80.leveldb.WriteBatch;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -80,15 +84,34 @@ public class LevelDBChunkSerializer {
 
     }
 
+    /**
+     * Reads a chunk. Its records are fetched first, in one ordered pass over the chunk's key range: they sit next to each
+     * other in the database, and the reading below asks for up to 24 sections of blocks, 24 of light, the biomes, the
+     * block entities, the entities... It used to search the whole database for each of them, about 55 searches per chunk,
+     * most of them for records that do not exist. A chunk read from the main thread (a teleport, a world an island
+     * preloader opens) froze the server for up to 1.3 s on Linesia prod (2026-12).
+     */
     public boolean deserialize(DB db, IChunkBuilder builder) throws IOException {
-        byte[] versionValue = db.get(LevelDBKeyUtil.VERSION.getKey(builder.getChunkX(), builder.getChunkZ(), builder.getDimensionData()));
+        return deserialize(db, ChunkRecords.read(db, builder), builder);
+    }
+
+    /**
+     * The same reading with one database search per record, as it was done before {@link ChunkRecords}: kept to check
+     * that both read the same chunk.
+     */
+    boolean deserializeByLookups(DB db, IChunkBuilder builder) throws IOException {
+        return deserialize(db, db::get, builder);
+    }
+
+    private boolean deserialize(DB db, Records records, IChunkBuilder builder) throws IOException {
+        byte[] versionValue = records.get(LevelDBKeyUtil.VERSION.getKey(builder.getChunkX(), builder.getChunkZ(), builder.getDimensionData()));
         if (versionValue == null) {
-            versionValue = db.get(LevelDBKeyUtil.LEGACY_VERSION.getKey(builder.getChunkX(), builder.getChunkZ(), builder.getDimensionData()));
+            versionValue = records.get(LevelDBKeyUtil.LEGACY_VERSION.getKey(builder.getChunkX(), builder.getChunkZ(), builder.getDimensionData()));
         }
         if (versionValue == null) {
             return false;
         }
-        byte[] finalized = db.get(LevelDBKeyUtil.CHUNK_FINALIZED_STATE.getKey(builder.getChunkX(), builder.getChunkZ(), builder.getDimensionData()));
+        byte[] finalized = records.get(LevelDBKeyUtil.CHUNK_FINALIZED_STATE.getKey(builder.getChunkX(), builder.getChunkZ(), builder.getDimensionData()));
         if (finalized == null) {
             builder.state(ChunkState.FINISHED);
         } else {
@@ -96,15 +119,15 @@ public class LevelDBChunkSerializer {
             final int i = byteBuf.readableBytes() >= 4 ? byteBuf.readIntLE() : byteBuf.readByte();
             builder.state(ChunkState.values()[i + 1]);
         }
-        byte[] extraData = db.get(LevelDBKeyUtil.PNX_EXTRA_DATA.getKey(builder.getChunkX(), builder.getChunkZ(), builder.getDimensionData()));
+        byte[] extraData = records.get(LevelDBKeyUtil.PNX_EXTRA_DATA.getKey(builder.getChunkX(), builder.getChunkZ(), builder.getDimensionData()));
         CompoundTag pnxExtraData = null;
         if (extraData != null) {
             builder.extraData(pnxExtraData = this.readBigEndian(extraData));
         }
-        deserializeBlock(db, builder);
-        deserializeHeightAndBiome(db, builder);
-        deserializeTileAndEntity(db, builder, pnxExtraData);
-        deserializeLight(db, builder);
+        deserializeBlock(records, builder);
+        deserializeHeightAndBiome(records, builder);
+        deserializeTileAndEntity(db, records, builder, pnxExtraData);
+        deserializeLight(records, builder);
         deserializeBlockTicks(pnxExtraData, builder);
         return true;
     }
@@ -134,11 +157,11 @@ public class LevelDBChunkSerializer {
         }
     }
 
-    private void deserializeLight(DB db, IChunkBuilder builder) {
+    private void deserializeLight(Records records, IChunkBuilder builder) {
         DimensionData dimensionInfo = builder.getDimensionData();
         var minSectionY = dimensionInfo.getMinSectionY();
         for (int ySection = minSectionY; ySection <= dimensionInfo.getMaxSectionY(); ySection++) {
-            byte[] bytes = db.get(LevelDBKeyUtil.PNX_LIGHT.getKey(builder.getChunkX(), builder.getChunkZ(), ySection, dimensionInfo));
+            byte[] bytes = records.get(LevelDBKeyUtil.PNX_LIGHT.getKey(builder.getChunkX(), builder.getChunkZ(), ySection, dimensionInfo));
             if (bytes != null) {
                 ByteBuf byteBuf = ByteBufAllocator.DEFAULT.ioBuffer();
                 try {
@@ -186,12 +209,12 @@ public class LevelDBChunkSerializer {
     }
 
     //serialize chunk section
-    private void deserializeBlock(DB db, IChunkBuilder builder) {
+    private void deserializeBlock(Records records, IChunkBuilder builder) {
         DimensionData dimensionInfo = builder.getDimensionData();
         ChunkSection[] sections = new ChunkSection[dimensionInfo.getChunkSectionCount()];
         var minSectionY = dimensionInfo.getMinSectionY();
         for (int ySection = minSectionY; ySection <= dimensionInfo.getMaxSectionY(); ySection++) {
-            byte[] bytes = db.get(LevelDBKeyUtil.CHUNK_SECTION_PREFIX.getKey(builder.getChunkX(), builder.getChunkZ(), ySection, dimensionInfo));
+            byte[] bytes = records.get(LevelDBKeyUtil.CHUNK_SECTION_PREFIX.getKey(builder.getChunkX(), builder.getChunkZ(), ySection, dimensionInfo));
             if (bytes != null) {
                 ByteBuf byteBuf = ByteBufAllocator.DEFAULT.ioBuffer();
                 try {
@@ -236,8 +259,8 @@ public class LevelDBChunkSerializer {
                     byteBuf.release();
                 }
             }
-            builder.sections(sections);
         }
+        builder.sections(sections);
     }
 
     //write biomeAndHeight
@@ -269,11 +292,11 @@ public class LevelDBChunkSerializer {
     }
 
     //read biomeAndHeight
-    private void deserializeHeightAndBiome(DB db, IChunkBuilder builder) {
+    private void deserializeHeightAndBiome(Records records, IChunkBuilder builder) {
         ByteBuf heightAndBiomesBuffer = null;
         try {
             DimensionData dimensionInfo = builder.getDimensionData();
-            byte[] bytes = db.get(LevelDBKeyUtil.DATA_3D.getKey(builder.getChunkX(), builder.getChunkZ(), dimensionInfo));
+            byte[] bytes = records.get(LevelDBKeyUtil.DATA_3D.getKey(builder.getChunkX(), builder.getChunkZ(), dimensionInfo));
             if (bytes != null) {
                 heightAndBiomesBuffer = Unpooled.wrappedBuffer(bytes);
                 short[] heights = new short[256];
@@ -290,7 +313,7 @@ public class LevelDBChunkSerializer {
                     lastPalette = section.biomes();
                 }
             } else {
-                byte[] bytes2D = db.get(LevelDBKeyUtil.DATA_2D.getKey(builder.getChunkX(), builder.getChunkZ(), dimensionInfo));
+                byte[] bytes2D = records.get(LevelDBKeyUtil.DATA_2D.getKey(builder.getChunkX(), builder.getChunkZ(), dimensionInfo));
                 if (bytes2D != null) {
                     heightAndBiomesBuffer = Unpooled.wrappedBuffer(bytes2D);
                     short[] heights = new short[256];
@@ -323,9 +346,9 @@ public class LevelDBChunkSerializer {
         }
     }
 
-    private void deserializeTileAndEntity(DB db, IChunkBuilder builder, CompoundTag pnxExtraData) {
+    private void deserializeTileAndEntity(DB db, Records records, IChunkBuilder builder, CompoundTag pnxExtraData) {
         DimensionData dimensionInfo = builder.getDimensionData();
-        byte[] tileBytes = db.get(LevelDBKeyUtil.BLOCK_ENTITIES.getKey(builder.getChunkX(), builder.getChunkZ(), dimensionInfo));
+        byte[] tileBytes = records.get(LevelDBKeyUtil.BLOCK_ENTITIES.getKey(builder.getChunkX(), builder.getChunkZ(), dimensionInfo));
         if (tileBytes != null) {
             List<CompoundTag> blockEntityTags = new ArrayList<>();
             final ByteBuf buffer = Unpooled.wrappedBuffer(tileBytes);
@@ -336,7 +359,7 @@ public class LevelDBChunkSerializer {
         }
 
         byte[] key = LevelDBKeyUtil.ENTITIES.getKey(builder.getChunkX(), builder.getChunkZ(), dimensionInfo);
-        byte[] entityBytes = db.get(key);
+        byte[] entityBytes = records.get(key);
         if (entityBytes == null) return;
         List<CompoundTag> entityTags = new ArrayList<>();
         final ByteBuf buffer = Unpooled.wrappedBuffer(entityBytes);
@@ -562,6 +585,45 @@ public class LevelDBChunkSerializer {
             return outputStream.toByteArray();
         } catch (IOException e) {
             throw new IllegalStateException("Failed to write big endian nbt", e);
+        }
+    }
+
+    /** Where the reading of a chunk takes its records from. */
+    @FunctionalInterface
+    private interface Records {
+        byte[] get(byte[] key);
+    }
+
+    /**
+     * Every record stored under one chunk's key prefix (its coordinates, and its dimension outside the overworld), read
+     * with one seek and a walk to the end of the prefix. Byte-wise ordering keeps them together. The walk can also meet
+     * the records of another dimension's chunk at the same coordinates: they are kept under their own key, so a lookup
+     * never returns them for this chunk.
+     */
+    private static final class ChunkRecords implements Records {
+        private final HashMap<ByteBuffer, byte[]> values = new HashMap<>();
+
+        static ChunkRecords read(DB db, IChunkBuilder builder) {
+            final byte[] versionKey = LevelDBKeyUtil.VERSION.getKey(builder.getChunkX(), builder.getChunkZ(), builder.getDimensionData());
+            final byte[] prefix = Arrays.copyOf(versionKey, versionKey.length - 1);
+            final ChunkRecords records = new ChunkRecords();
+            try (DBIterator iterator = db.iterator()) {
+                iterator.seek(prefix);
+                while (iterator.hasNext()) {
+                    final Map.Entry<byte[], byte[]> entry = iterator.next();
+                    final byte[] key = entry.getKey();
+                    if (key.length < prefix.length || !Arrays.equals(key, 0, prefix.length, prefix, 0, prefix.length)) {
+                        break;
+                    }
+                    records.values.put(ByteBuffer.wrap(key), entry.getValue());
+                }
+            }
+            return records;
+        }
+
+        @Override
+        public byte[] get(byte[] key) {
+            return values.get(ByteBuffer.wrap(key));
         }
     }
 }

@@ -404,6 +404,17 @@ public class Palette<V> {
             resultingBlockState = currentState;
         }
 
+        final int entryStart = byteBuf.readerIndex();
+        final int entryEnd = isBlockOutdated ? UpgradedPaletteEntries.entryEnd(byteBuf, entryStart) : -1;
+        if (isBlockOutdated && entryEnd >= 0) {
+            final Object upgraded = UpgradedPaletteEntries.get(byteBuf, entryStart, entryEnd);
+            if (upgraded != null) {
+                byteBuf.readerIndex(entryEnd);
+                resultingBlockState = (V) upgraded;
+                isBlockOutdated = false;
+            }
+        }
+
         if (isBlockOutdated) {
             try (final ByteBufInputStream bufInputStream = new ByteBufInputStream(byteBuf);
                  final NBTInputStream input = NbtUtils.createReaderLE(bufInputStream)) {
@@ -418,6 +429,10 @@ public class Palette<V> {
                 int hash = HashUtils.fnv1a_32_nbt(newBlockNbt);
 
                 resultingBlockState = deserializer.deserialize(hash);
+                if (resultingBlockState != null && !Objects.equals(resultingBlockState, unknownState)
+                        && entryEnd >= 0 && byteBuf.readerIndex() == entryEnd) {
+                    UpgradedPaletteEntries.put(byteBuf, entryStart, entryEnd, resultingBlockState);
+                }
 
                 if (resultingBlockState == null || Objects.equals(resultingBlockState, unknownState)) {
                     final NbtMap preservedTag = newBlockNbt.toBuilder()
