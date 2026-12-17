@@ -2776,6 +2776,48 @@ public class Server {
     }
 
     /**
+     * Loads a level like {@link #loadLevel(String)}, with its slow part off the main thread: the database of a
+     * LevelDB world is opened on the async pool, then the level is built and registered on the main thread, where the
+     * returned future completes. Completes at once when the level is already loaded.
+     *
+     * @param levelFolderName the level folder name
+     * @return whether the load succeeded
+     */
+    public CompletableFuture<Boolean> loadLevelAsync(String levelFolderName) {
+        if (this.isLevelLoaded(levelFolderName)) return CompletableFuture.completedFuture(true);
+        String pathS;
+        try {
+            if (levelFolderName.isBlank()) return CompletableFuture.completedFuture(false);
+            String path = levelFolderName.contains("/") || levelFolderName.contains("\\")
+                ? levelFolderName
+                : new File(this.getDataPath(), "worlds/" + levelFolderName).getAbsolutePath();
+            pathS = Path.of(path).toString();
+        } catch (RuntimeException e) {
+            return CompletableFuture.completedFuture(this.loadLevel(levelFolderName));
+        }
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        CompletableFuture.supplyAsync(() -> LevelDBProvider.isValid(pathS), this.getScheduler().getAsyncTaskThreadPool())
+            .thenCompose(leveldb -> leveldb
+                ? LevelDBProvider.openStorageAsync(pathS, this.getScheduler().getAsyncTaskThreadPool())
+                : CompletableFuture.completedFuture(null))
+            .whenComplete((ignored, error) -> {
+                if (error != null) {
+                    log.warn("Opening level {} off the main thread failed, the main thread opens it", levelFolderName, error);
+                }
+                this.getScheduler().scheduleTask(InternalPlugin.INSTANCE, () -> {
+                    try {
+                        result.complete(this.loadLevel(levelFolderName));
+                    } catch (Throwable t) {
+                        result.completeExceptionally(t);
+                    } finally {
+                        LevelDBProvider.releaseStorageIfUnused(pathS);
+                    }
+                });
+            });
+        return result;
+    }
+
+    /**
      * Generates a level with selected name and LevelConfig options.
      *
      * @param name        The level name
