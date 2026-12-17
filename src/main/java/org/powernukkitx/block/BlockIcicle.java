@@ -52,6 +52,47 @@ public class BlockIcicle extends BlockPointedDripstone {
         return 0.5;
     }
 
+    // Same box as the client (Bedrock 1.26.70): centred, narrower towards the tip, the hanging tip leaves 5/16 free
+    // below and the standing one 5/16 above. A full cube let the client walk where the server saw solid ice.
+    private double halfWidth() {
+        return switch (getThickness()) {
+            case BASE -> 6.0 / 16;
+            case MIDDLE -> 5.0 / 16;
+            case FRUSTUM -> 4.0 / 16;
+            case TIP, MERGE -> 3.0 / 16;
+        };
+    }
+
+    @Override
+    public double getMinX() {
+        return x + 0.5 - halfWidth();
+    }
+
+    @Override
+    public double getMaxX() {
+        return x + 0.5 + halfWidth();
+    }
+
+    @Override
+    public double getMinZ() {
+        return z + 0.5 - halfWidth();
+    }
+
+    @Override
+    public double getMaxZ() {
+        return z + 0.5 + halfWidth();
+    }
+
+    @Override
+    public double getMinY() {
+        return y + (getThickness() == DripstoneThickness.TIP && isHanging() ? 5.0 / 16 : 0);
+    }
+
+    @Override
+    public double getMaxY() {
+        return y + (getThickness() == DripstoneThickness.TIP && !isHanging() ? 11.0 / 16 : 1);
+    }
+
     @Override
     public double getResistance() {
         return 0.5;
