@@ -139,6 +139,17 @@ public interface IChunk {
     void setBlockSkyLight(int x, int y, int z, int level);
 
     /**
+     * Writes the sky light of a whole column, {@code levels[i]} going to {@code y = minY + i}. Same result as calling
+     * {@link #setBlockSkyLight} for each of them, but a chunk may take its light lock once and skip the values that do
+     * not change.
+     */
+    default void setBlockSkyLightColumn(int x, int z, int minY, byte[] levels) {
+        for (int i = levels.length - 1; i >= 0; i--) {
+            setBlockSkyLight(x, minY + i, z, levels[i]);
+        }
+    }
+
+    /**
      * @param x the x 0~15
      * @param y the y
      * @param z the z 0~15

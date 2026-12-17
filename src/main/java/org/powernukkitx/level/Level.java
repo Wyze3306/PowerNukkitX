@@ -3020,10 +3020,11 @@ public class Level implements Metadatable {
         int lcx = x & 0xF;
         int lcz = z & 0xF;
         UnsafeChunk unsafeChunk = chunk.isFinished() ? null : new UnsafeChunk((Chunk) chunk);
+        // Below the first block that stops the light, the column stays at 0.
+        byte[] levels = new byte[maxY - minY + 1];
         int level = 15;
 
-        int _y = maxY;
-        for (; _y >= minY; _y--) {
+        for (int _y = maxY; _y >= minY; _y--) {
             BlockState state = unsafeChunk == null
                     ? chunk.getBlockState(lcx, _y, lcz, 0)
                     : unsafeChunk.getBlockState(lcx, _y, lcz, 0);
@@ -3037,15 +3038,12 @@ public class Level implements Metadatable {
             }
             //if(_y != height && !block.canPassThrough() && block.up().canPassThrough()) addSkyLightUpdate(x, _y+1, z); ToDo: Light Spread
             if (level <= 0) {
-                level = 0;
                 break;
             }
-            chunk.setBlockSkyLight(lcx, _y, lcz, level);
+            levels[_y - minY] = (byte) level;
         }
 
-        for (; _y >= minY; _y--) {
-            chunk.setBlockSkyLight(lcx, _y, lcz, 0);
-        }
+        chunk.setBlockSkyLightColumn(lcx, lcz, minY, levels);
     }
 
     /**

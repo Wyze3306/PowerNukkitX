@@ -363,6 +363,35 @@ public class Chunk implements IChunk {
         }
     }
 
+    /**
+     * One light lock for the whole column, and only the values that change are written: a block placed or broken used
+     * to rewrite its 384 cells one lock at a time, sections thawed and the chunk marked for saving even when nothing
+     * moved. A missing section reads 0, so a 0 does not create one.
+     */
+    @Override
+    public void setBlockSkyLightColumn(int x, int z, int minY, byte[] levels) {
+        long stamp = lightLock.writeLock();
+        try {
+            boolean changed = false;
+            for (int i = levels.length - 1; i >= 0; i--) {
+                int y = minY + i;
+                byte level = levels[i];
+                ChunkSection section = getSectionInternal(y >> 4);
+                if (section == null) {
+                    if (level == 0) continue;
+                    section = getOrCreateSection(y >> 4);
+                } else if (section.getBlockSkyLight(x, y & 0x0f, z) == level) {
+                    continue;
+                }
+                section.setBlockSkyLight(x, y & 0x0f, z, level);
+                changed = true;
+            }
+            if (changed) setChanged();
+        } finally {
+            lightLock.unlockWrite(stamp);
+        }
+    }
+
     @Override
     public int getBlockLight(int x, int y, int z) {
         long stamp = lightLock.tryOptimisticRead();
