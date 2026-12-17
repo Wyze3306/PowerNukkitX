@@ -72,6 +72,7 @@ public class LevelDBProvider implements LevelProvider {
     static final Map<String, LevelDBStorage> CACHE = new ConcurrentHashMap<>();
     private static final byte[] levelDatMagic = new byte[]{10, 0, 0, 0, 68, 11, 0, 0};
     private final ThreadLocal<WeakReference<IChunk>> lastChunk = new ThreadLocal<>();
+    private final Object[] readLocks = new Object[64];
     protected final Long2ObjectNonBlockingMap<IChunk> chunks = new Long2ObjectNonBlockingMap<>();
     private final Map<Long, List<LevelDBChunkSerializer.ScheduledTickInfo>> scheduledTicksMap = new ConcurrentHashMap<>();
     private final Map<Long, List<LevelDBChunkSerializer.NormalTickInfo>> normalTicksMap = new ConcurrentHashMap<>();
@@ -111,6 +112,7 @@ public class LevelDBProvider implements LevelProvider {
     }
 
     public LevelDBProvider(Level level, String path) throws IOException {
+        Arrays.setAll(readLocks, ignored -> new Object());
         synchronized (CACHE) {
             this.storage = CACHE.computeIfAbsent(path, p -> {
                 try {
@@ -207,30 +209,32 @@ public class LevelDBProvider implements LevelProvider {
     }
 
     public IChunk loadChunk(long index, int chunkX, int chunkZ, boolean create) {
-        IChunk chunk = this.chunks.get(index);
-        if (chunk == null) {
+        IChunk chunk = chunks.get(index);
+        if (chunk != null) return chunk;
+
+        // A teleport can request the same chunk as its background preload. Deserialize once,
+        // including pending block ticks. Never hold the read lock during world callbacks.
+        synchronized (readLocks[(chunkX * 31 + chunkZ) & (readLocks.length - 1)]) {
+            chunk = chunks.get(index);
+            if (chunk != null) return chunk;
             try {
                 chunk = storage.readChunk(chunkX, chunkZ, this);
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to load chunk", e);
             }
-        }
-        if (chunk == null) {
-            if (create) {
-                chunk = getOrPutChunk(index, this.getEmptyChunk(chunkX, chunkZ));
+            if (chunk == null) {
+                return create ? getOrPutChunk(index, getEmptyChunk(chunkX, chunkZ)) : chunks.get(index);
             }
-        } else {
             if (Server.getInstance() != null && Server.getInstance().getSettings().chunkSettings().convertBDSChunks() && chunk.isPopulated()) {
                 CompoundTag extra = chunk.getExtraData();
                 if (extra == null || extra.isEmpty()) {
                     chunk = ChunkConversion.convert(chunk);
                 }
             }
-            putChunk(index, chunk);
-
-            Level level = this.getLevel();
-            restoreBlockTicks(level, chunk);
+            IChunk current = getOrPutChunk(index, chunk);
+            if (current != chunk) return current;
         }
+        restoreBlockTicks(getLevel(), chunk);
         return chunk;
     }
 
@@ -754,38 +758,29 @@ public class LevelDBProvider implements LevelProvider {
 
     @Override
     public IChunk getLoadedChunk(int chunkX, int chunkZ) {
-        var tmp = getThreadLastChunk();
-        if (tmp != null && tmp.getX() == chunkX && tmp.getZ() == chunkZ) {
-            return tmp;
-        }
-        long index = Level.chunkHash(chunkX, chunkZ);
-        lastChunk.set(new WeakReference<>(tmp = chunks.get(index)));
-        return tmp;
+        return getLoadedChunk(Level.chunkHash(chunkX, chunkZ));
     }
 
     @Override
     public IChunk getLoadedChunk(long hash) {
-        var tmp = getThreadLastChunk();
-        if (tmp != null && tmp.getIndex() == hash) {
-            return tmp;
+        // Another thread can unload or replace the chunk without clearing our last lookup.
+        IChunk current = chunks.get(hash);
+        if (getThreadLastChunk() != current) {
+            if (current == null) lastChunk.remove();
+            else lastChunk.set(new WeakReference<>(current));
         }
-        lastChunk.set(new WeakReference<>(tmp = chunks.get(hash)));
-        return tmp;
+        return current;
     }
 
     @Override
     public IChunk getChunk(int chunkX, int chunkZ, boolean create) {
-        var tmp = getLoadedChunk(chunkX, chunkZ);
-        if (tmp != null && tmp.getX() == chunkX && tmp.getZ() == chunkZ) {
-            return tmp;
-        }
         long index = Level.chunkHash(chunkX, chunkZ);
-        lastChunk.set(new WeakReference<>(tmp = chunks.get(index)));
-        if (tmp == null) {
-            tmp = this.loadChunk(index, chunkX, chunkZ, create);
-            lastChunk.set(new WeakReference<>(tmp));
+        IChunk chunk = getLoadedChunk(index);
+        if (chunk == null) {
+            chunk = loadChunk(index, chunkX, chunkZ, create);
+            if (chunk != null) lastChunk.set(new WeakReference<>(chunk));
         }
-        return tmp;
+        return chunk;
     }
 
     @Override
