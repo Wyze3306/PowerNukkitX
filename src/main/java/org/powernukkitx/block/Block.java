@@ -981,17 +981,17 @@ public abstract class Block extends Position implements Metadatable, AxisAligned
         }
 
         double speedMultiplier = 1;
-        boolean hasConduitPower = false;
         boolean hasAquaAffinity = false;
         int hasteEffectLevel = 0;
         int miningFatigueLevel = 0;
 
         if (player != null) {
-            hasConduitPower = player.hasEffect(EffectType.CONDUIT_POWER);
             hasAquaAffinity = Optional.ofNullable(player.getInventory().getHelmet().getEnchantment(Enchantment.ID_WATER_WORKER))
                     .map(Enchantment::getLevel).map(l -> l >= 1).orElse(false);
-            hasteEffectLevel = Optional.ofNullable(player.getEffect(EffectType.HASTE))
-                    .map(Effect::getAmplifier).orElse(0);
+            int conduitPowerLevel = Optional.ofNullable(player.getEffect(EffectType.CONDUIT_POWER))
+                    .map(Effect::getLevel).orElse(0);
+            hasteEffectLevel = Math.max(Optional.ofNullable(player.getEffect(EffectType.HASTE))
+                    .map(Effect::getLevel).orElse(0), conduitPowerLevel);
             miningFatigueLevel = Optional.ofNullable(player.getEffect(EffectType.MINING_FATIGUE))
                     .map(Effect::getAmplifier).orElse(0);
         }
@@ -1023,10 +1023,6 @@ public abstract class Block extends Position implements Metadatable, AxisAligned
             }
         }
 
-        if (hasConduitPower) {
-            hasteEffectLevel = Integer.max(hasteEffectLevel, 2);
-        }
-
         if (hasteEffectLevel > 0) {
             speedMultiplier *= 1 + (0.2 * hasteEffectLevel);
         }
@@ -1039,7 +1035,7 @@ public abstract class Block extends Position implements Metadatable, AxisAligned
 
         if (player != null) {
             if (player.isInsideOfWater() && !hasAquaAffinity) {
-                seconds *= hasConduitPower && blockHardness >= 0.5 ? 2.5 : 5;
+                seconds *= 5;
             }
         }
         return seconds;
