@@ -2491,6 +2491,27 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
     }
 
     /**
+     * Server tick of the last off-hand swap ({@link org.powernukkitx.inventory.OffhandParity#swap}), so that one key
+     * press said twice by the client swaps once.
+     */
+    public int lastOffhandSwapTick = -1;
+
+    private boolean offhandAction;
+
+    /**
+     * Whether the item use being handled right now comes from the off-hand ({@code offhand_parity} experiment). Read
+     * it in the events the use fires (block place, interact): the placed or used item is then the off-hand item.
+     */
+    public boolean isOffhandAction() {
+        return this.offhandAction;
+    }
+
+    /** Set by the network handler around an off-hand use; not for plugins. */
+    public void setOffhandAction(boolean offhandAction) {
+        this.offhandAction = offhandAction;
+    }
+
+    /**
      * Returns whether the player is currently using an item (right-click and hold).
      */
     public boolean isUsingItem(String itemId) {

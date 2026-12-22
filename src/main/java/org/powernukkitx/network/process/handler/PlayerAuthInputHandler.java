@@ -16,6 +16,7 @@ import org.powernukkitx.event.player.PlayerToggleGlideEvent;
 import org.powernukkitx.event.player.PlayerToggleSneakEvent;
 import org.powernukkitx.event.player.PlayerToggleSprintEvent;
 import org.powernukkitx.event.player.PlayerToggleSwimEvent;
+import org.powernukkitx.inventory.OffhandParity;
 import org.powernukkitx.level.Location;
 import org.powernukkitx.math.BlockFace;
 import org.powernukkitx.math.BlockVector3;
@@ -103,6 +104,10 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
         }
         if (packet.getInputData().contains(PlayerAuthInputData.MISSED_SWING)) {
             player.getLevel().addLevelSoundEvent(player, SoundEvent.ATTACK_NO_DAMAGE, -1, "minecraft:player", false, false);
+        }
+        // offhand_parity experiment: key F (left face button of a controller, Shield button of touch) swaps hands
+        if (packet.getInputData().contains(PlayerAuthInputData.SWAP_OFFHAND) && OffhandParity.enabled(server)) {
+            OffhandParity.swap(player);
         }
         if (packet.getInputData().contains(PlayerAuthInputData.START_SWIMMING)) {
             var playerSwimmingEvent = new PlayerToggleSwimEvent(player, true);
