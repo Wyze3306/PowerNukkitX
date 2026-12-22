@@ -726,9 +726,14 @@ public class LevelDBProvider implements LevelProvider {
 
     @Override
     public void saveChunks(Collection<IChunk> chunks) {
+        List<IChunk> changedChunks = chunks.stream().filter(IChunk::hasChanged).toList();
+        if (changedChunks.isEmpty()) {
+            return;
+        }
+        boolean saved = false;
         try (WriteBatch batch = storage.createBatch()) {
             WriteBatchHelper helper = new WriteBatchHelper();
-            CompletableFuture.runAsync(() -> chunks.parallelStream().filter(IChunk::hasChanged).forEach(chunk -> {
+            CompletableFuture.runAsync(() -> changedChunks.parallelStream().forEach(chunk -> {
                 // Clear the dirty flag before serializing so a change made
                 // mid-save (e.g. taking an item from a chest) re-marks the chunk
                 // dirty and gets persisted on the next save instead of being lost.
@@ -738,8 +743,16 @@ public class LevelDBProvider implements LevelProvider {
             helper.write(batch);
             helper.close();
             storage.writeBatch(batch);
+            saved = true;
         } catch (IOException e) {
             throw new RuntimeException(e);
+        } finally {
+            if (!saved) {
+                // nothing reached the disk: the next save has to try these chunks again
+                for (IChunk chunk : changedChunks) {
+                    chunk.setChanged(true);
+                }
+            }
         }
     }
 
