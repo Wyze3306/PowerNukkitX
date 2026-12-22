@@ -231,6 +231,20 @@ public final class PlayerChunkManager {
         }
     }
 
+    /**
+     * How many chunks a player with this view distance is sent.
+     */
+    @ApiStatus.Internal
+    public static int chunksInView(int viewDistance) {
+        int count = 0;
+        for (int rx = -viewDistance; rx <= viewDistance; rx++) {
+            for (int rz = -viewDistance; rz <= viewDistance; rz++) {
+                if (!ifChunkNotInRadius(rx, rz, viewDistance)) count++;
+            }
+        }
+        return count;
+    }
+
     private void updateInRadiusChunks(int viewDistance, int loaderChunkX, int loaderChunkZ) {
         inRadiusChunks.clear();
         for (int rx = -viewDistance; rx <= viewDistance; rx++) {
@@ -481,7 +495,7 @@ public final class PlayerChunkManager {
         }
     }
 
-    private boolean ifChunkNotInRadius(int chunkX, int chunkZ, int radius) {
+    private static boolean ifChunkNotInRadius(int chunkX, int chunkZ, int radius) {
         return chunkX * chunkX + chunkZ * chunkZ > radius * radius;
     }
 }

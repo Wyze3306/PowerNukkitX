@@ -4114,7 +4114,9 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
 
         if (!this.spawned && loggedIn) {
             ProxyLink proxy = ProxyLink.get(this.session.getPeer().getChannel());
-            if (this.chunkLoadCount >= this.spawnThreshold || proxy != null && proxy.transferTerrainReady(this)) {
+            // A small view distance has fewer chunks than the threshold: waiting for more never ends
+            int enoughChunks = Math.min(this.spawnThreshold, PlayerChunkManager.chunksInView(this.getViewDistance()));
+            if (this.chunkLoadCount >= enoughChunks || proxy != null && proxy.transferTerrainReady(this)) {
                 this.doFirstSpawn();
             }
         }
