@@ -44,4 +44,9 @@ public class BlockTuffBrickStairs extends BlockStairs {
     public boolean canHarvestWithHand() {
         return false;
     }
+
+    @Override
+    public int getToolType() {
+        return ItemTool.TYPE_PICKAXE;
+    }
 }

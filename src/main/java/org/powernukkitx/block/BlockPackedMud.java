@@ -1,5 +1,6 @@
 package org.powernukkitx.block;
 
+import org.powernukkitx.item.ItemTool;
 import org.jetbrains.annotations.NotNull;
 
 public class BlockPackedMud extends BlockSolid {
@@ -31,5 +32,10 @@ public class BlockPackedMud extends BlockSolid {
     @Override
     public double getResistance() {
         return 3;
+    }
+
+    @Override
+    public int getToolType() {
+        return ItemTool.TYPE_PICKAXE;
     }
 }

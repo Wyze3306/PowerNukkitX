@@ -7,6 +7,7 @@ import org.powernukkitx.item.Item;
 import org.powernukkitx.item.ItemBlock;
 import org.powernukkitx.item.ItemMusicDisc;
 import org.powernukkitx.math.BlockFace;
+import org.powernukkitx.item.ItemTool;
 import org.jetbrains.annotations.NotNull;
 
 import javax.annotation.Nullable;
@@ -86,4 +87,8 @@ public class BlockJukebox extends BlockSolid implements BlockEntityHolder<BlockE
         return BlockEntityHolder.setBlockAndCreateEntity(this) != null;
     }
 
+    @Override
+    public int getToolType() {
+        return ItemTool.TYPE_AXE;
+    }
 }

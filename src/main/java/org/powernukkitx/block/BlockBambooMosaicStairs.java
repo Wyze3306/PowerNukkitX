@@ -2,6 +2,7 @@ package org.powernukkitx.block;
 
 
 import org.powernukkitx.block.property.CommonBlockProperties;
+import org.powernukkitx.item.ItemTool;
 import org.jetbrains.annotations.NotNull;
 
 public class BlockBambooMosaicStairs extends BlockStairs {
@@ -38,5 +39,10 @@ public class BlockBambooMosaicStairs extends BlockStairs {
     @Override
     public int getBurnAbility() {
         return 20;
+    }
+
+    @Override
+    public int getToolType() {
+        return ItemTool.TYPE_AXE;
     }
 }

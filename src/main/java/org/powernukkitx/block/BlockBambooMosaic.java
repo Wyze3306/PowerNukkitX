@@ -1,6 +1,7 @@
 package org.powernukkitx.block;
 
 
+import org.powernukkitx.item.ItemTool;
 import org.jetbrains.annotations.NotNull;
 
 public class BlockBambooMosaic extends BlockSolid {
@@ -41,5 +42,10 @@ public class BlockBambooMosaic extends BlockSolid {
     @Override
     public int getBurnChance() {
         return 5;
+    }
+
+    @Override
+    public int getToolType() {
+        return ItemTool.TYPE_AXE;
     }
 }

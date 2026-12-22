@@ -2,6 +2,7 @@ package org.powernukkitx.block;
 
 
 import org.powernukkitx.block.property.CommonBlockProperties;
+import org.powernukkitx.item.ItemTool;
 import org.jetbrains.annotations.NotNull;
 
 public class BlockMudBrickStairs extends BlockStairs {
@@ -23,5 +24,30 @@ public class BlockMudBrickStairs extends BlockStairs {
     @Override
     @NotNull public BlockProperties getProperties() {
         return PROPERTIES;
+    }
+
+    @Override
+    public double getHardness() {
+        return 1.5;
+    }
+
+    @Override
+    public double getResistance() {
+        return 3;
+    }
+
+    @Override
+    public int getToolTier() {
+        return ItemTool.TIER_WOODEN;
+    }
+
+    @Override
+    public boolean canHarvestWithHand() {
+        return false;
+    }
+
+    @Override
+    public int getToolType() {
+        return ItemTool.TYPE_PICKAXE;
     }
 }

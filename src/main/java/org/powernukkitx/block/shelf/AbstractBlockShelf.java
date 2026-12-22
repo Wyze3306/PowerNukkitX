@@ -11,6 +11,7 @@ import org.powernukkitx.level.Level;
 import org.powernukkitx.math.BlockFace;
 import org.powernukkitx.math.Vector3;
 import org.powernukkitx.utils.Faceable;
+import org.powernukkitx.item.ItemTool;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -247,5 +248,10 @@ public abstract class AbstractBlockShelf extends BlockTransparent implements Fac
         RIGHT,
         CENTER,
         LEFT
+    }
+
+    @Override
+    public int getToolType() {
+        return ItemTool.TYPE_AXE;
     }
 }
