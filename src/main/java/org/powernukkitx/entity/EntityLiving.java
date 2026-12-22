@@ -942,23 +942,13 @@ public abstract class EntityLiving extends Entity implements EntityDamageable {
     }
 
     private void setBlockingFlags(boolean blocking, boolean transitionBlocking) {
-        EnumSet<ActorFlags> ext = this.getActorDataMap().getOrCreateFlags();
-
-        boolean changed = false;
-
-        if (blocking) {
-            changed |= ext.add(ActorFlags.BLOCKING);
-        } else {
-            changed |= ext.remove(ActorFlags.BLOCKING);
+        EnumSet<ActorFlags> ext;
+        synchronized (this.actorDataMap) {
+            ext = this.actorDataMap.getOrCreateFlags();
+            boolean changed = blocking ? ext.add(ActorFlags.BLOCKING) : ext.remove(ActorFlags.BLOCKING);
+            changed |= transitionBlocking ? ext.add(ActorFlags.TRANSITION_BLOCKING) : ext.remove(ActorFlags.TRANSITION_BLOCKING);
+            if (!changed) return;
         }
-
-        if (transitionBlocking) {
-            changed |= ext.add(ActorFlags.TRANSITION_BLOCKING);
-        } else {
-            changed |= ext.remove(ActorFlags.TRANSITION_BLOCKING);
-        }
-
-        if (!changed) return;
 
         this.setDataFlags(ext);
 

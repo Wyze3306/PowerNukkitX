@@ -52,4 +52,23 @@ class BiomeRegistryTagTest {
             Assertions.assertFalse(Registries.BIOME.containsTag("pnx_test_no_such_tag", definition.second()));
         }
     }
+
+    @Test
+    void reloadPreservesPacketContentsAndTagLookups() {
+        final BiomeRegistry registry = Registries.BIOME;
+        final var before = registry.getBiomeDefinitionListPacket();
+        final int plainsId = registry.getBiomeId("minecraft:plains");
+        final List<String> plainsTags = List.copyOf(registry.getTags(plainsId));
+        Assertions.assertFalse(plainsTags.isEmpty());
+
+        registry.reload();
+
+        final var after = registry.getBiomeDefinitionListPacket();
+        Assertions.assertEquals(before.getBiomeStringList(), after.getBiomeStringList());
+        Assertions.assertEquals(before.getBiomes().stream().map(pair -> pair.first()).toList(),
+                after.getBiomes().stream().map(pair -> pair.first()).toList());
+        Assertions.assertEquals("plains", registry.getBiomeName(plainsId));
+        Assertions.assertEquals(plainsTags, registry.getTags(plainsId));
+        Assertions.assertEquals(plainsTags, registry.getTags("minecraft:plains"));
+    }
 }

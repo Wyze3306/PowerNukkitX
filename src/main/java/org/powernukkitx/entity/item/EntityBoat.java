@@ -154,7 +154,7 @@ public class EntityBoat extends EntityVehicle {
         packet.setPosition(org.cloudburstmc.math.vector.Vector3f.from(this.x, this.y + this.getBaseOffset(), this.z));
         packet.setVelocity(org.cloudburstmc.math.vector.Vector3f.from(this.motionX, this.motionY, this.motionZ));
         packet.setRotation(Vector2f.from(this.pitch, this.yaw));
-        packet.setActorData(this.actorDataMap);
+        packet.setActorData(this.snapshotActorData());
 
         for (int i = 0; i < this.passengers.size(); i++) {
             packet.getActorLinks().add(
@@ -484,7 +484,9 @@ public class EntityBoat extends EntityVehicle {
 
     public void setVariant(int variant) {
         this.woodID = variant;
-        this.actorDataMap.put(ActorDataTypes.VARIANT, variant);
+        synchronized (this.actorDataMap) {
+            this.actorDataMap.put(ActorDataTypes.VARIANT, variant);
+        }
     }
 
     @Override

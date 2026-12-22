@@ -136,6 +136,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiPredicate;
@@ -188,7 +189,7 @@ public class Level implements Metadatable {
     private static final int LCG_CONSTANT = 1013904223;
     public static int COMPRESSION_LEVEL = 8;
     private static int levelIdCounter = 1;
-    private static int chunkLoaderCounter = 1;
+    private static final AtomicInteger CHUNK_LOADER_COUNTER = new AtomicInteger(1);
 
     public static final int CHUNK_SIZE = 16;
     private static final double INV_CHUNK_SIZE = 1.0d / CHUNK_SIZE;
@@ -658,7 +659,7 @@ public class Level implements Metadatable {
 
     public static int generateChunkLoaderId(ChunkLoader loader) {
         if (loader.getLoaderId() == 0) {
-            return chunkLoaderCounter++;
+            return CHUNK_LOADER_COUNTER.getAndIncrement();
         } else {
             throw new IllegalStateException("ChunkLoader has a loader id already assigned: " + loader.getLoaderId());
         }

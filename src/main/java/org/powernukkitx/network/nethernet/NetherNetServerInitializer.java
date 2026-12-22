@@ -12,6 +12,9 @@ import org.cloudburstmc.protocol.bedrock.netty.initializer.BedrockChannelInitial
 import org.cloudburstmc.protocol.bedrock.netty.initializer.BedrockServerInitializer;
 import org.jetbrains.annotations.Nullable;
 import org.powernukkitx.network.NetworkConstants;
+import org.powernukkitx.network.proxy.ProxyLink;
+
+import java.net.SocketAddress;
 
 /**
  * Builds the Bedrock pipeline on top of a NetherNet data channel.
@@ -79,6 +82,12 @@ public abstract class NetherNetServerInitializer extends BedrockServerInitialize
             @Override
             public int getRakVersion() {
                 return rakVersion;
+            }
+
+            @Override
+            public SocketAddress getSocketAddress() {
+                ProxyLink proxy = ProxyLink.get(channel);
+                return proxy == null ? super.getSocketAddress() : proxy.address();
             }
         };
     }

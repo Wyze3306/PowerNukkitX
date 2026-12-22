@@ -321,10 +321,12 @@ public class EntityArmorStand extends Entity implements EntityInventoryHolder, E
     }
 
     private void setPose(int pose) {
-        this.actorDataMap.put(ActorDataTypes.POSE_INDEX, pose);
+        synchronized (this.actorDataMap) {
+            this.actorDataMap.put(ActorDataTypes.POSE_INDEX, pose);
+        }
         final SetActorDataPacket packet = new SetActorDataPacket();
         packet.setTargetRuntimeID(this.getId());
-        packet.setActorData(this.getActorDataMap());
+        packet.setActorData(this.snapshotActorData());
         Server.getInstance().getOnlinePlayers().values().forEach(all -> all.sendPacket(packet));
     }
 

@@ -1,5 +1,8 @@
 package org.powernukkitx.block.customblock;
 
+import org.cloudburstmc.nbt.NbtType;
+import org.powernukkitx.block.BlockProperties;
+import org.powernukkitx.block.BlockSolid;
 import org.powernukkitx.block.customblock.data.CollisionBox;
 import org.powernukkitx.block.customblock.data.Component;
 import org.powernukkitx.block.customblock.data.CraftingTable;
@@ -8,6 +11,7 @@ import org.powernukkitx.block.customblock.data.Materials;
 import org.powernukkitx.block.customblock.data.Permutation;
 import org.powernukkitx.block.customblock.data.SelectionBox;
 import org.powernukkitx.block.customblock.data.Transformation;
+import org.powernukkitx.block.property.CommonBlockProperties;
 import org.powernukkitx.item.Item;
 import org.powernukkitx.math.Vector3;
 import org.powernukkitx.nbt.tag.CompoundTag;
@@ -73,6 +77,27 @@ public class CustomBlockSmokeTest {
         }
     }
 
+    private static final class StatefulCustomBlock extends BlockSolid implements CustomBlock {
+        private static final BlockProperties PROPERTIES = new BlockProperties("test:stateful_block",
+            CommonBlockProperties.UPSIDE_DOWN_BIT, CommonBlockProperties.POWERED_BIT,
+            CommonBlockProperties.OPEN_BIT, CommonBlockProperties.MINECRAFT_CARDINAL_DIRECTION,
+            CommonBlockProperties.DRAG_DOWN, CommonBlockProperties.COVERED_BIT, CommonBlockProperties.CONDITIONAL_BIT);
+
+        StatefulCustomBlock() {
+            super(null);
+        }
+
+        @Override
+        public BlockProperties getProperties() {
+            return PROPERTIES;
+        }
+
+        @Override
+        public CustomBlockDefinition getDefinition() {
+            return CustomBlockDefinition.builder(this).build();
+        }
+    }
+
     @Test
     void definitionBuilderProducesNbt() {
         TinyCustomBlock block = new TinyCustomBlock("test:tiny_block");
@@ -107,6 +132,15 @@ public class CustomBlockSmokeTest {
                 .name("Custom")
                 .customBuild(nbt -> nbt.putString("marker", "hit"));
         Assertions.assertEquals("hit", def.nbt().getString("marker"));
+    }
+
+    @Test
+    void advertisesBlockStatesInNameOrder() {
+        var properties = new StatefulCustomBlock().getDefinition().toNetwork().getProperties()
+            .getList("properties", NbtType.COMPOUND);
+        Assertions.assertEquals(List.of("conditional_bit", "covered_bit", "drag_down", "minecraft:cardinal_direction",
+            "open_bit", "powered_bit", "upside_down_bit"), properties.stream().map(tag -> tag.getString("name")).toList());
+        Assertions.assertEquals(List.of("south", "west", "north", "east"), properties.get(3).getList("enum", NbtType.STRING));
     }
 
     @Test

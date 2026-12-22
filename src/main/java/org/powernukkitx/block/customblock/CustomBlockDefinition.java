@@ -30,6 +30,7 @@ import org.powernukkitx.nbt.tag.ListTag;
 import org.powernukkitx.nbt.tag.StringTag;
 import org.powernukkitx.nbt.tag.Tag;
 
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -568,7 +569,8 @@ public record CustomBlockDefinition(String identifier, CompoundTag nbt, @Nullabl
                     return null;
                 }
                 var nbtList = new ListTag<CompoundTag>();
-                for (var each : propertyTypeSet) {
+                // BlockProperties stores an unordered set. Keep the advertised properties stable across servers.
+                for (var each : propertyTypeSet.stream().sorted(Comparator.comparing(BlockPropertyType::getName)).toList()) {
                     if (each instanceof BooleanPropertyType booleanBlockProperty) {
                         nbtList.add(new CompoundTag().putString("name", booleanBlockProperty.getName())
                                 .putList("enum", new ListTag<>()

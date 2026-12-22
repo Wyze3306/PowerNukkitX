@@ -1,6 +1,7 @@
 package org.powernukkitx.entity;
 
 import org.powernukkitx.Player;
+import org.powernukkitx.network.proxy.ProxyLink;
 import org.powernukkitx.PlayerHandle;
 import org.powernukkitx.Server;
 import org.powernukkitx.command.CommandSender;
@@ -665,7 +666,8 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
         if ((chunk == null || chunk.getProvider() == null)) {
             throw new ChunkException("Invalid garbage Chunk given to Entity");
         }
-        this.id = Entity.entityCount.getAndIncrement();
+        ProxyLink proxy = this instanceof Player player ? ProxyLink.get(player.getSession().getPeer().getChannel()) : null;
+        this.id = proxy == null ? Entity.entityCount.getAndIncrement() : proxy.entityId();
         this.isPlayer = this instanceof Player;
         this.temporalVector = new Vector3();
         this.justCreated = true;
@@ -813,10 +815,12 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
     }
 
     public void setSneaking(boolean value) {
-        boolean changed = this.getActorDataMap().getOrCreateFlags().contains(ActorFlags.SNEAKING) ^ value;
-
-        if (changed) {
-            this.getActorDataMap().setFlag(ActorFlags.SNEAKING, value);
+        boolean changed;
+        synchronized (this.actorDataMap) {
+            changed = this.actorDataMap.getOrCreateFlags().contains(ActorFlags.SNEAKING) != value;
+            if (changed) {
+                this.actorDataMap.setFlag(ActorFlags.SNEAKING, value);
+            }
         }
 
         recalculateBoundingBox(false);
@@ -1038,14 +1042,17 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
                 z + radius
         );
 
+        float width = this.getWidth();
         boolean change = false;
-        if (!this.getActorDataMap().containsKey(ActorDataTypes.HEIGHT) || this.getActorDataMap().get(ActorDataTypes.HEIGHT) != entityHeight) {
-            change = true;
-            this.getActorDataMap().put(ActorDataTypes.HEIGHT, entityHeight);
-        }
-        if (!this.getActorDataMap().containsKey(ActorDataTypes.WIDTH) || this.getActorDataMap().get(ActorDataTypes.WIDTH) != this.getWidth()) {
-            change = true;
-            this.getActorDataMap().put(ActorDataTypes.WIDTH, this.getWidth());
+        synchronized (this.actorDataMap) {
+            if (!this.actorDataMap.containsKey(ActorDataTypes.HEIGHT) || this.actorDataMap.get(ActorDataTypes.HEIGHT) != entityHeight) {
+                change = true;
+                this.actorDataMap.put(ActorDataTypes.HEIGHT, entityHeight);
+            }
+            if (!this.actorDataMap.containsKey(ActorDataTypes.WIDTH) || this.actorDataMap.get(ActorDataTypes.WIDTH) != width) {
+                change = true;
+                this.actorDataMap.put(ActorDataTypes.WIDTH, width);
+            }
         }
         if (send && change) {
             sendData(this.hasSpawned.values().toArray(Player.EMPTY_ARRAY), this.copyEntityData(ActorDataTypes.WIDTH, ActorDataTypes.HEIGHT));
@@ -1054,9 +1061,11 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
 
     private ActorDataMap copyEntityData(ActorDataType<?>... types) {
         final ActorDataMap map = new ActorDataMap();
-        for (ActorDataType<?> type : types) {
-            if (this.actorDataMap.containsKey(type)) {
-                map.put(type, this.actorDataMap.get(type));
+        synchronized (this.actorDataMap) {
+            for (ActorDataType<?> type : types) {
+                if (this.actorDataMap.containsKey(type)) {
+                    map.put(type, this.actorDataMap.get(type));
+                }
             }
         }
         return map;
@@ -1296,7 +1305,7 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
             }
         }
 
-        addActorPacket.setActorData(this.actorDataMap);
+        addActorPacket.setActorData(this.snapshotActorData());
 
         int controlSeat = getControllingSeatIndex();
         for (int i = 0; i < this.passengers.size(); i++) {
@@ -1350,7 +1359,7 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
 
     public void sendData(Player player, ActorDataMap data) {
         final SetActorDataPacket packet = new SetActorDataPacket();
-        packet.setActorData(data == null ? this.actorDataMap : data);
+        packet.setActorData(this.snapshotActorData(data == null ? this.actorDataMap : data));
         packet.setTargetRuntimeID(this.getId());
         PropertySyncData syncData = this.propertySyncData();
         packet.getSyncedProperties().getFloatProperties().addAll(syncData.getFloatProperties());
@@ -1365,7 +1374,7 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
 
     public void sendData(Player[] players, ActorDataMap data) {
         final SetActorDataPacket packet = new SetActorDataPacket();
-        packet.setActorData(data == null ? this.actorDataMap : data);
+        packet.setActorData(this.snapshotActorData(data == null ? this.actorDataMap : data));
         packet.setTargetRuntimeID(this.getId());
         PropertySyncData syncData = this.propertySyncData();
         packet.getSyncedProperties().getFloatProperties().addAll(syncData.getFloatProperties());
@@ -4396,7 +4405,9 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
         if (!hasJumpStrength()) return;
 
         this.setDataFlag(ActorFlags.CAN_POWER_JUMP, true);
-        this.actorDataMap.put(ActorDataTypes.CHARGE_AMOUNT, (byte) 0);
+        synchronized (this.actorDataMap) {
+            this.actorDataMap.put(ActorDataTypes.CHARGE_AMOUNT, (byte) 0);
+        }
     }
 
     public boolean hasGroundInputControlsMeta() {
@@ -5855,14 +5866,16 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
 
     public void setDataProperties(Map<ActorDataType<?>, Object> maps, boolean send) {
         ActorDataMap sendMap = new ActorDataMap();
-        for (var e : maps.entrySet()) {
-            ActorDataType<?> key = e.getKey();
-            Object value = e.getValue();
-            if (this.getActorDataMap().containsKey(key) && this.getActorDataMap().get(key).equals(value)) {
-                continue;
+        synchronized (this.actorDataMap) {
+            for (var e : maps.entrySet()) {
+                ActorDataType<?> key = e.getKey();
+                Object value = e.getValue();
+                if (this.actorDataMap.containsKey(key) && this.actorDataMap.get(key).equals(value)) {
+                    continue;
+                }
+                this.actorDataMap.put(key, value);
+                sendMap.put(key, value);
             }
-            this.getActorDataMap().put(key, value);
-            sendMap.put(key, value);
         }
         if (send) {
             this.sendData(this.hasSpawned.values().toArray(Player.EMPTY_ARRAY), sendMap);
@@ -5874,11 +5887,12 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
     }
 
     public boolean setDataProperty(ActorDataType<?> key, Object value, boolean send) {
-        if (this.getActorDataMap().containsKey(key) && this.getActorDataMap().get(key).equals(value)) {
-            return false;
+        synchronized (this.actorDataMap) {
+            if (this.actorDataMap.containsKey(key) && this.actorDataMap.get(key).equals(value)) {
+                return false;
+            }
+            this.actorDataMap.put(key, value);
         }
-
-        this.getActorDataMap().put(key, value);
         if (send) {
             ActorDataMap map = new ActorDataMap();
             map.put(key, value);
@@ -5889,6 +5903,23 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
 
     public ActorDataMap getActorDataMap() {
         return this.actorDataMap;
+    }
+
+    /** Copies entity metadata before it is handed to an asynchronous packet encoder. */
+    protected final ActorDataMap snapshotActorData() {
+        return this.snapshotActorData(this.actorDataMap);
+    }
+
+    private ActorDataMap snapshotActorData(ActorDataMap data) {
+        ActorDataMap snapshot = new ActorDataMap();
+        synchronized (this.actorDataMap) {
+            snapshot.putAll(data);
+            EnumSet<ActorFlags> flags = data.getFlags();
+            if (flags != null) {
+                snapshot.putFlags(flags.clone());
+            }
+        }
+        return snapshot;
     }
 
     @Nullable
@@ -5910,11 +5941,14 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
     }
 
     public void setDataFlag(ActorFlags entityFlag, boolean value, boolean send) {
-        if (this.getActorDataMap().getOrCreateFlags().contains(entityFlag) ^ value) {
-            this.getActorDataMap().setFlag(entityFlag, value);
-            if (send) {
-                sendData(this.hasSpawned.values().toArray(Player.EMPTY_ARRAY), this.getActorDataMap());
+        synchronized (this.actorDataMap) {
+            if (this.actorDataMap.getOrCreateFlags().contains(entityFlag) == value) {
+                return;
             }
+            this.actorDataMap.setFlag(entityFlag, value);
+        }
+        if (send) {
+            sendData(this.hasSpawned.values().toArray(Player.EMPTY_ARRAY), this.actorDataMap);
         }
     }
 
@@ -5928,8 +5962,10 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
      * @param entityFlags the complete set of flags the entity should have
      */
     public void setDataFlags(EnumSet<ActorFlags> entityFlags) {
-        this.getActorDataMap().putFlags(entityFlags);
-        sendData(this.hasSpawned.values().toArray(Player.EMPTY_ARRAY), this.getActorDataMap());
+        synchronized (this.actorDataMap) {
+            this.actorDataMap.putFlags(entityFlags);
+        }
+        sendData(this.hasSpawned.values().toArray(Player.EMPTY_ARRAY), this.actorDataMap);
     }
 
     /**
@@ -5938,12 +5974,20 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
      * @param entityFlags the flags to enable
      */
     public void addDataFlags(EnumSet<ActorFlags> entityFlags) {
-        this.getActorDataMap().getOrCreateFlags().addAll(entityFlags);
-        sendData(this.hasSpawned.values().toArray(Player.EMPTY_ARRAY), this.getActorDataMap());
+        synchronized (this.actorDataMap) {
+            this.actorDataMap.getOrCreateFlags().addAll(entityFlags);
+        }
+        sendData(this.hasSpawned.values().toArray(Player.EMPTY_ARRAY), this.actorDataMap);
     }
 
     public boolean getDataFlag(ActorFlags id) {
-        return this.getActorDataMap().getOrCreateFlags().contains(id);
+        EnumSet<ActorFlags> flags = this.actorDataMap.getFlags();
+        if (flags != null) {
+            return flags.contains(id);
+        }
+        synchronized (this.actorDataMap) {
+            return this.actorDataMap.getOrCreateFlags().contains(id);
+        }
     }
 
     @Override

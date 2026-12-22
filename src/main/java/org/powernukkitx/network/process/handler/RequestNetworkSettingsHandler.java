@@ -1,15 +1,19 @@
 package org.powernukkitx.network.process.handler;
 
+import cn.powernukkitx.libdeflate.Libdeflate;
 import org.powernukkitx.Server;
 import org.powernukkitx.network.protocol.GameProtocol;
 import org.powernukkitx.network.process.PacketHandler;
 import org.powernukkitx.network.process.PlayerSessionHolder;
 import org.powernukkitx.network.process.SessionState;
+import org.powernukkitx.network.proxy.ProxyLink;
+import org.powernukkitx.network.proxy.TransferCompressionStrategy;
 import org.cloudburstmc.protocol.bedrock.BedrockServerSession;
 import org.cloudburstmc.protocol.bedrock.data.DisconnectFailReason;
 import org.cloudburstmc.protocol.bedrock.data.EncodingSettings;
 import org.cloudburstmc.protocol.bedrock.data.PacketCompressionAlgorithm;
 import org.cloudburstmc.protocol.bedrock.data.PlayStatus;
+import org.cloudburstmc.protocol.bedrock.netty.initializer.BedrockChannelInitializer;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkSettingsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestNetworkSettingsPacket;
 
@@ -63,7 +67,15 @@ public class RequestNetworkSettingsHandler implements PacketHandler<RequestNetwo
         networkSettingsPacket.setCompressionAlgorithm(algorithm);
 
         session.sendPacketImmediately(networkSettingsPacket);
-        session.setCompression(algorithm);
+        var peer = session.getPeer();
+        ProxyLink proxy = ProxyLink.get(peer.getChannel());
+        if (proxy != null && proxy.resumeProfile() != null && algorithm == PacketCompressionAlgorithm.ZLIB
+            && Libdeflate.isAvailable()) {
+            var strategy = BedrockChannelInitializer.getCompression(algorithm, peer.getRakVersion(), false);
+            peer.setCompression(new TransferCompressionStrategy(strategy, protocol));
+        } else {
+            session.setCompression(algorithm);
+        }
 
         if (server.getSettings().debugSettings().disableEncodingLimits()) {
             session.getPeer().getCodecHelper().setEncodingSettings(EncodingSettings.UNLIMITED);
