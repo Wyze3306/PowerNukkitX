@@ -9,8 +9,8 @@ import org.cloudburstmc.protocol.bedrock.packet.CommandRequestPacket;
 /**
  * Reads the command version a client sends without refusing the ones the protocol library does not know.
  * <p>
- * Every Minecraft release adds command versions, and 1.26.70 clients send
- * {@code sameactorblockreplacementretainsitemsfix}: the library's serializer throws on it, which drops the whole
+ * Every Minecraft release adds command versions, sometimes before the library lists them (1.26.70 did): the
+ * library's serializer throws on an unknown one, which drops the whole
  * packet as a bad packet and disconnects the player on their first command. The server does not read the version, so
  * an unknown one is taken as {@link CurrentCmdVersion#LATEST}.
  */

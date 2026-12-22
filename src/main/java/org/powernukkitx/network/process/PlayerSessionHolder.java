@@ -90,6 +90,7 @@ public class PlayerSessionHolder {
     private InternalPackManager internalPackManager;
 
     private static final long WARN_TIME_INTERVAL_IN_MS = 2000L;
+    private static final long DISCONNECT_TIMEOUT_SECONDS = 10L;
     private static final LoginItemPaletteCache LOGIN_ITEM_PALETTES = new LoginItemPaletteCache();
 
     /**
@@ -123,7 +124,8 @@ public class PlayerSessionHolder {
     }
 
     private final Object rateLimitLock = new Object();
-    private boolean disconnected = false;
+    /** Set once the client was told to leave; what it still sends is ignored. */
+    private volatile boolean disconnected = false;
 
     public InternalPackManager getInternalPackManager() {
         if (this.internalPackManager == null) {
@@ -182,16 +184,27 @@ public class PlayerSessionHolder {
     }
 
     public void disconnect(DisconnectFailReason reason) {
-        this.disconnected = true;
         this.disconnect(reason, Registries.DISCONNECT_REASON.get(reason));
     }
 
     public void disconnect(DisconnectFailReason reason, String message) {
+        if (this.disconnected) {
+            return;
+        }
+        this.disconnected = true;
+
         final DisconnectPacket packet = new DisconnectPacket();
         packet.setReason(reason);
         packet.setMessages(new DisconnectPacketMessages(message, ""));
 
         this.session.sendPacketImmediately(packet);
+
+        // The client closes the connection itself; one that does not would keep its session open
+        this.session.getPeer().getChannel().eventLoop().schedule(() -> {
+            if (this.session.isConnected()) {
+                this.session.close(message);
+            }
+        }, DISCONNECT_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
 
         SocketAddress socketAddress = this.getSession().getSocketAddress();
 

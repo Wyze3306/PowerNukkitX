@@ -59,8 +59,11 @@ public class MapInfoRequestHandler implements PacketHandler<MapInfoRequestPacket
         }
 
         if (mapItem == null) {
+            final double range = (player.getViewDistance() + 1) << 4;
             for (BlockEntity be : player.level.getBlockEntities().values()) {
-                if (be instanceof BlockEntityItemFrame itemFrame && checkMapItemValid(itemFrame.getItem(), packet)) {
+                if (be instanceof BlockEntityItemFrame itemFrame
+                    && Math.abs(itemFrame.x - player.x) <= range && Math.abs(itemFrame.z - player.z) <= range
+                    && checkMapItemValid(itemFrame.getItem(), packet)) {
                     ((ItemFilledMap) itemFrame.getItem()).sendImage(player);
                     break;
                 }

@@ -16,6 +16,9 @@ public class PlayerHotbarHandler implements PacketHandler<PlayerHotbarPacket> {
         if (packet.getContainerID() != ContainerId.INVENTORY) {
             return; //In PE this should never happen
         }
+        if (!holder.getPlayer().spawned || !holder.getPlayer().isAlive()) {
+            return;
+        }
         holder.getPlayer().getInventory().equipItem(packet.getSelectedSlot());
     }
 }

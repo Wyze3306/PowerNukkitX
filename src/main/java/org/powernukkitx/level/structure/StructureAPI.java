@@ -1,5 +1,6 @@
 package org.powernukkitx.level.structure;
 
+import java.util.concurrent.ConcurrentHashMap;
 import org.powernukkitx.Server;
 import org.powernukkitx.nbt.tag.CompoundTag;
 import lombok.extern.slf4j.Slf4j;
@@ -11,12 +12,11 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.Map;
 
 @Slf4j
 public class StructureAPI {
-    private static final Map<String, Structure> structureCache = new HashMap<>();
+    private static final Map<String, Structure> structureCache = new ConcurrentHashMap<>();
 
     /**
      * Structure names reach here from clients (structure blocks, template requests): only plain
@@ -74,8 +74,9 @@ public class StructureAPI {
     }
 
     public static Structure load(String name) {
-        if (structureCache.containsKey(name)) {
-            return structureCache.get(name);
+        Structure cached = structureCache.get(name);
+        if (cached != null) {
+            return cached;
         }
 
         File source = resolvePathWithFallback(name);

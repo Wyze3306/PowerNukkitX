@@ -1,5 +1,6 @@
 package org.powernukkitx.network.process.handler;
 
+import org.powernukkitx.math.AxisAlignedBB;
 import org.powernukkitx.AdventureSettings;
 import org.powernukkitx.Player;
 import org.powernukkitx.PlayerHandle;
@@ -64,11 +65,23 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j
 public class InventoryTransactionHandler implements PacketHandler<InventoryTransactionPacket> {
+    private static final double MAX_INTERACT_DISTANCE = 12;
 
     @Override
     public void handle(InventoryTransactionPacket packet, PlayerSessionHolder holder, Server server) {
         final PlayerHandle playerHandle = holder.getPlayerHandle();
         Player player = playerHandle.player;
+        if (packet.getTransaction() == null || !player.spawned) {
+            return;
+        }
+        if (!player.isAlive()) {
+            // Sent before the client learned it died: undo the item or block it predicted
+            player.getInventory().sendContents(player);
+            if (packet.getTransaction() instanceof ItemUseInventoryTransaction use && use.getActionType() == ItemUseActionType.PLACE) {
+                resendTarget(player, use);
+            }
+            return;
+        }
         if (packet.getTransaction().getType().equals(InventoryTransactionDataType.ITEM_USE)) {
             ItemUseInventoryTransaction useTransaction = (ItemUseInventoryTransaction) packet.getTransaction();
             if (placesFromOffhand(player, useTransaction, server)) {
@@ -171,6 +184,24 @@ public class InventoryTransactionHandler implements PacketHandler<InventoryTrans
         player.dropItem(item);
     }
 
+    /**
+     * Whether the entity's box is close enough to be clicked. Wider than any client reaches, since
+     * the box a resource pack gives an entity may be larger than the server's.
+     */
+    private static boolean withinReach(Player player, Entity target) {
+        if (player.riding == target) {
+            return true;
+        }
+        final AxisAlignedBB box = target.getBoundingBox();
+        if (box == null) {
+            return player.distanceSquared(target) <= MAX_INTERACT_DISTANCE * MAX_INTERACT_DISTANCE;
+        }
+        final double x = Math.clamp(player.x, box.getMinX(), box.getMaxX());
+        final double y = Math.clamp(player.y + player.getEyeHeight(), box.getMinY(), box.getMaxY());
+        final double z = Math.clamp(player.z, box.getMinZ(), box.getMaxZ());
+        return player.distanceSquared(new Vector3(x, y - player.getEyeHeight(), z)) <= MAX_INTERACT_DISTANCE * MAX_INTERACT_DISTANCE;
+    }
+
     private void handleUseItemOnEntity(@NotNull PlayerHandle playerHandle, @NotNull ItemUseOnActorInventoryTransaction transaction) {
         Player player = playerHandle.player;
         Entity target = player.level.getEntity(transaction.getRuntimeId());
@@ -187,6 +218,9 @@ public class InventoryTransactionHandler implements PacketHandler<InventoryTrans
         }
         Item item = player.getInventory().getItemInMainHand();
         if (type.equals(ItemUseOnActorActionType.INTERACT)) {
+            if (!withinReach(player, target)) {
+                return;
+            }
             PlayerInteractEntityEvent playerInteractEntityEvent = new PlayerInteractEntityEvent(player, target, item, Vector3.fromNetwork(transaction.getFromPosition()));
             if (player.isSpectator() || (player.getDataFlag(ActorFlags.SILENT) && !(target instanceof InventoryHolder)))
                 playerInteractEntityEvent.setCancelled();

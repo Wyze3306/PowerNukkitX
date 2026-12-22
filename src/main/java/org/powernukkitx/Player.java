@@ -622,6 +622,11 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
                 miningTimeRequired = customBlock.breakTime(this.inventory.getItemInMainHand(), this);
             } else miningTimeRequired = this.breakingBlock.calculateBreakTime(this.inventory.getItemInMainHand(), this);
 
+            if (!this.isBreakStillValid(pos, miningTimeRequired)) {
+                this.onBlockBreakAbort(pos);
+                return;
+            }
+
             if (miningTimeRequired > 0) {
                 int breakTick = Math.max(1, (int) Math.ceil(miningTimeRequired * 20));
 
@@ -673,6 +678,10 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
             return;
         }
 
+        // The position comes from the client: never load a chunk or call plugins for a block out of reach
+        if (!this.canInteract(pos.add(0.5, 0.5, 0.5))) {
+            return;
+        }
 
         Block target = this.level.getBlock(pos);
         PlayerInteractEvent playerInteractEvent = new PlayerInteractEvent(this, this.inventory.getItemInMainHand(), target, face,
@@ -741,6 +750,27 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         this.breakingBlockFace = face;
         this.lastBreak = currentBreak;
         this.lastBreakPosition = blockPos;
+    }
+
+    /**
+     * Whether the block being mined can still be: the player is there, within reach, and the block
+     * was not replaced by one that takes longer to mine.
+     */
+    private boolean isBreakStillValid(Vector3 pos, double miningTimeRequired) {
+        if (!this.spawned || !this.isAlive() || !Double.isFinite(miningTimeRequired)) {
+            return false;
+        }
+        if (this.breakingBlock.getLevel() != this.level || !this.canInteract(pos.add(0.5, 0.5, 0.5))) {
+            return false;
+        }
+        final Block current = this.level.getBlock(this.breakingBlock, false);
+        if (current.getId().equals(this.breakingBlock.getId())) {
+            return true;
+        }
+        final Item hand = this.inventory.getItemInMainHand();
+        final double currentTime = current instanceof CustomBlock customBlock
+            ? customBlock.breakTime(hand, this) : current.calculateBreakTime(hand, this);
+        return !current.isAir() && currentTime <= miningTimeRequired;
     }
 
     protected void resetBlockBreak() {

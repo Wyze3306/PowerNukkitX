@@ -44,6 +44,12 @@ import java.util.Set;
 @Slf4j
 public class ItemStackRequestHandler implements PacketHandler<ItemStackRequestPacket> {
 
+    /**
+     * Actions handled in one request. The longest a client sends is a recipe-book craft, which lists
+     * one consume per ingredient stack and one place per result stack.
+     */
+    static final int MAX_ACTIONS_PER_REQUEST = 256;
+
     static final EnumMap<ItemStackRequestActionType, ItemStackRequestActionProcessor<?>> PROCESSORS = new EnumMap<>(ItemStackRequestActionType.class);
 
     static {
@@ -96,6 +102,11 @@ public class ItemStackRequestHandler implements PacketHandler<ItemStackRequestPa
             boolean failed = false;
             boolean desynced = false;
             boolean refused = false;
+            if (actions.length > MAX_ACTIONS_PER_REQUEST) {
+                log.debug("Player {} sent an item stack request with {} actions", player.getName(), actions.length);
+                responses.add(new ItemStackResponseInfo(ItemStackNetResult.ERROR, new ItemStackRequestId(request.getClientRequestId()), new ObjectArrayList<>()));
+                continue;
+            }
             try {
                 for (int index = 0; index < actions.length; index++) {
                     ItemStackRequestAction action = actions[index];
@@ -144,10 +155,11 @@ public class ItemStackRequestHandler implements PacketHandler<ItemStackRequestPa
                             // means the client's view of the inventory is wrong. Without
                             // pushing the real contents back the gap never closes: every
                             // later request is refused for the same stale reason, and only
-                            // a relog fixes it. A plugin refusal (a menu cancelling clicks)
-                            // has nothing to resync.
+                            // a relog fixes it. A plugin refusal of the first action (a menu
+                            // cancelling clicks) has nothing to resync; a later one leaves the
+                            // earlier actions of the request applied, which the client rolls back.
                             refused = true;
-                            desynced = !refusedByPlugin;
+                            desynced = !refusedByPlugin || index > 0;
                             break;
                         }
 

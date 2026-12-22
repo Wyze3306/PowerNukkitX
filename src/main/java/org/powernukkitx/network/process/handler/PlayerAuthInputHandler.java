@@ -44,6 +44,9 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
      * the same limit as {@link MoveActorAbsoluteHandler} for boats.
      */
     private static final double MAX_VEHICLE_STEP = 10;
+    private static final double MAX_REPORTED_LEAD = 16;
+    /** Beyond the 30 million blocks a world reaches; farther, block coordinates start to overflow. */
+    private static final float MAX_COORDINATE = 32_000_000f;
 
     @Override
     public void handle(PlayerAuthInputPacket packet, PlayerSessionHolder holder, Server server) {
@@ -56,6 +59,10 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
         Vector3f rot = Vector3f.fromNetwork(packet.getPlayerRotation());
         if (!Float.isFinite(pos.getX()) || !Float.isFinite(pos.getY()) || !Float.isFinite(pos.getZ()) || !Float.isFinite(rot.getX()) || !Float.isFinite(rot.getY()) || !Float.isFinite(rot.getZ())) {
             log.debug("Player {} sent invalid movement values (NaN or Infinite)", player.getName());
+            return;
+        }
+        if (Math.abs(pos.getX()) > MAX_COORDINATE || Math.abs(pos.getY()) > MAX_COORDINATE || Math.abs(pos.getZ()) > MAX_COORDINATE) {
+            log.debug("Player {} sent a position out of any world", player.getName());
             return;
         }
 
@@ -114,8 +121,12 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
         if (packet.getInputData().contains(PlayerAuthInputData.SWAP_OFFHAND) && OffhandParity.enabled(server)) {
             OffhandParity.swap(player);
         }
-        // Where the client says it is, which may be a tick ahead of the server
-        final Vector3 reportedPosition = Vector3.fromNetwork(packet.getPosition()).subtract(0, player.getBaseOffset(), 0);
+        // Where the client says it is, which may be a tick ahead of the server. Ignored when farther
+        // than that: looking around it would load chunks wherever the client asks
+        Vector3 reportedPosition = Vector3.fromNetwork(packet.getPosition()).subtract(0, player.getBaseOffset(), 0);
+        if (reportedPosition.distanceSquared(player) > MAX_REPORTED_LEAD * MAX_REPORTED_LEAD) {
+            reportedPosition = player;
+        }
         if (packet.getInputData().contains(PlayerAuthInputData.START_SWIMMING) && !player.canStartSwimming(reportedPosition)) {
             // Swimming shrinks the player and lifts movement checks: never without water around
             player.sendData(player);
@@ -276,7 +287,7 @@ public class PlayerAuthInputHandler implements PacketHandler<PlayerAuthInputPack
                     // fire only sends START_DESTROY_BLOCK, so extinguish it before filtering the action out
                     Vector3 hitPos = Vector3.fromNetwork(action.getBlockPosition().toFloat());
                     BlockFace hitFace = BlockFace.fromIndex(action.getFacing());
-                    Block target = player.getLevel().getBlock(hitPos);
+                    Block target = player.getLevel().getBlock(hitPos, false);
                     Block fire = Player.getFireAt(target, hitFace);
 
                     if (fire != null) {

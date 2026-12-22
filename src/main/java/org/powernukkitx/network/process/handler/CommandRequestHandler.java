@@ -15,7 +15,14 @@ public class CommandRequestHandler implements PacketHandler<CommandRequestPacket
 
     @Override
     public void handle(CommandRequestPacket packet, PlayerSessionHolder holder, Server server) {
-        final PlayerHandle playerHandle = holder.getPlayerHandle();
+        run(holder.getPlayerHandle(), packet.getCommand());
+    }
+
+    /**
+     * Runs a command sent by the client, within its command limit and after the event plugins
+     * filter commands with.
+     */
+    static void run(PlayerHandle playerHandle, String command) {
         if (!playerHandle.packetRateLimiter.tryCommand()) {
             PlayerHackDetectedEvent event = new PlayerHackDetectedEvent(
                     playerHandle.player, PlayerHackDetectedEvent.HackType.COMMAND_SPAM);
@@ -28,7 +35,7 @@ public class CommandRequestHandler implements PacketHandler<CommandRequestPacket
         if (!playerHandle.player.spawned || !playerHandle.player.isAlive()) {
             return;
         }
-        PlayerCommandPreprocessEvent playerCommandPreprocessEvent = new PlayerCommandPreprocessEvent(playerHandle.player, packet.getCommand());
+        PlayerCommandPreprocessEvent playerCommandPreprocessEvent = new PlayerCommandPreprocessEvent(playerHandle.player, command);
         playerHandle.player.getServer().getPluginManager().callEvent(playerCommandPreprocessEvent);
         if (playerCommandPreprocessEvent.isCancelled()) {
             return;

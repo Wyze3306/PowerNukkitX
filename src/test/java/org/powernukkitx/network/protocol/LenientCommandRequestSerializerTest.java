@@ -17,10 +17,10 @@ import org.powernukkitx.network.protocol.legacy.LegacyCodec_v2225;
 import java.util.UUID;
 
 class LenientCommandRequestSerializerTest {
-    private static final String UNKNOWN = "sameactorblockreplacementretainsitemsfix";
+    private static final String UNKNOWN = "aversionofafuturerelease";
 
     @Test
-    void libraryRefusesTheVersionOf1_26_70Clients() {
+    void theLibraryRefusesAnUnknownVersion() {
         Assertions.assertThrows(Exception.class, () -> decode(Bedrock_v2259.CODEC, "/top", UNKNOWN));
     }
 

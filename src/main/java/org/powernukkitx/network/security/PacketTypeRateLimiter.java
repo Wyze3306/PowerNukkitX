@@ -1,5 +1,11 @@
 package org.powernukkitx.network.security;
 
+import org.cloudburstmc.protocol.bedrock.packet.MapInfoRequestPacket;
+import org.cloudburstmc.protocol.bedrock.packet.LevelSoundEventPacket;
+import org.cloudburstmc.protocol.bedrock.packet.LecternUpdatePacket;
+import org.cloudburstmc.protocol.bedrock.packet.EmotePacket;
+import org.cloudburstmc.protocol.bedrock.packet.AnimatePacket;
+import org.cloudburstmc.protocol.bedrock.packet.ActorEventPacket;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import org.cloudburstmc.protocol.bedrock.packet.ActorPickRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
@@ -72,6 +78,15 @@ public final class PacketTypeRateLimiter {
         limit(limits, PlayerHotbarPacket.class, 200, 400);
         limit(limits, ContainerClosePacket.class, 60, 120);
         limit(limits, PlayerToggleCrafterSlotRequestPacket.class, 20, 40);
+        // Repeated to every viewer: one packet in, one per nearby player out. Far above the clicks of
+        // a fight, which send an animation and a sound each
+        limit(limits, AnimatePacket.class, 100, 200);
+        limit(limits, LevelSoundEventPacket.class, 100, 200);
+        limit(limits, ActorEventPacket.class, 60, 120);
+        limit(limits, EmotePacket.class, 5, 10);
+        // A wall of maps asks for all of them at once
+        limit(limits, MapInfoRequestPacket.class, 200, 800);
+        limit(limits, LecternUpdatePacket.class, 10, 20);
         // Writes into the world or into items, or answered with a lookup
         limit(limits, BookEditPacket.class, 20, 40);
         limit(limits, BlockActorDataPacket.class, 10, 20);

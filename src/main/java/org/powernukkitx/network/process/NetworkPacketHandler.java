@@ -1,5 +1,11 @@
 package org.powernukkitx.network.process;
 
+import org.cloudburstmc.protocol.bedrock.packet.PacketViolationWarningPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ResourcePackChunkRequestPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ResourcePackClientResponsePacket;
+import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
+import org.cloudburstmc.protocol.bedrock.packet.RequestNetworkSettingsPacket;
+import java.util.Set;
 import org.powernukkitx.Player;
 import org.powernukkitx.Server;
 import org.powernukkitx.event.server.PacketHandleEvent;
@@ -17,6 +23,19 @@ import org.jetbrains.annotations.Nullable;
 @Slf4j
 public class NetworkPacketHandler implements BedrockPacketHandler {
 
+    /**
+     * The packets of the login itself. A client may send any packet right after connecting; the
+     * others need the player and are dropped until it exists. Listed by packet rather than told by
+     * the handler, since plugins replace handlers with their own.
+     */
+    private static final Set<Class<? extends BedrockPacket>> BEFORE_PLAYER = Set.of(
+            RequestNetworkSettingsPacket.class,
+            LoginPacket.class,
+            ResourcePackClientResponsePacket.class,
+            ResourcePackChunkRequestPacket.class,
+            PacketViolationWarningPacket.class
+    );
+
     private final Server server;
     private final PlayerSessionHolder session;
     /** Per packet type limits, see {@link PacketTypeRateLimiter}; null when rate limiting is off. */
@@ -32,7 +51,7 @@ public class NetworkPacketHandler implements BedrockPacketHandler {
 
     @Override
     public PacketSignal handlePacket(BedrockPacket packet) {
-        if (!this.session.checkRateLimits()) {
+        if (this.session.isDisconnected() || !this.session.checkRateLimits()) {
             return PacketSignal.HANDLED;
         }
         if (this.packetTypeLimiter != null && !this.packetTypeLimiter.tryAcquire(packet)) {
@@ -48,6 +67,12 @@ public class NetworkPacketHandler implements BedrockPacketHandler {
 
         if (packetHandler != null && !packetHandler.runsOnNetworkThread() && player != null && player.spawned) {
             this.session.getPlayerHandle().handlePacket(packet);
+            return PacketSignal.HANDLED;
+        }
+
+        if (packetHandler != null && this.session.getPlayerHandle() == null && !BEFORE_PLAYER.contains(packet.getClass())) {
+            log.debug("{}: dropping {} sent before the player was created", this.session.getSession().getSocketAddress(),
+                    packet.getClass().getSimpleName());
             return PacketSignal.HANDLED;
         }
 
